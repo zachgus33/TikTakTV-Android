@@ -224,11 +224,17 @@ function useChannels(entries) {
   search.disabled = false;
   updateGroups();
   renderChannels();
+  title.textContent = 'Live TV';
   status.textContent = 'Choose a channel to watch.';
+  document.getElementById('guideActions').hidden = true;
   setupChanged();
 }
 
 function play(url, name, fromPlaylist) {
+  window.dispatchEvent(new Event('tiktaktv:watch'));
+  document.getElementById('previewPane').removeAttribute('data-empty');
+  document.getElementById('guideActions').hidden = true;
+  video.controls = true;
   const current = operation;
   if (hls) hls.destroy();
   hls = null;
@@ -545,6 +551,11 @@ function applySetup(setup) {
     search.disabled = !channels.length;
     updateGroups();
     renderChannels();
+    if (channels.length) {
+      title.textContent = 'Live TV';
+      status.textContent = 'Choose a channel to watch.';
+      document.getElementById('guideActions').hidden = true;
+    }
   }
   if (setup.torbox) {
     torboxKey.value = setup.torbox.apiKey;
@@ -573,7 +584,7 @@ torboxKey.addEventListener('input', clearTorboxLibrary);
 torboxKey.addEventListener('change', setupChanged);
 
 async function torboxRequest(path, data) {
-  const response = await fetch('./api/torbox/' + path, {
+  const response = await fetch('/api/torbox/' + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),

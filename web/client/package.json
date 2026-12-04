@@ -1,0 +1,32 @@
+{
+  "name": "tiktaktv-web",
+  "private": true,
+  "version": "0.1.0-alpha.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc -b && vite build && node -e \"require('node:fs').copyFileSync('dist/index.html','dist/404.html')\"",
+    "preview": "vite preview --host 0.0.0.0",
+    "check": "tsc -b --pretty false",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "verify:remux": "node scripts/verify-remux.mjs",
+    "prebuild": "node scripts/sync-iptv.mjs"
+  },
+  "dependencies": {
+    "@mediabunny/ac3": "^1.54.0",
+    "crypto-js": "^4.2.0",
+    "hls.js": "^1.6.13",
+    "lucide-react": "^0.468.0",
+    "mediabunny": "^1.54.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.4",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vite-plugin-pwa": "^1.2.0"
+  }
+}

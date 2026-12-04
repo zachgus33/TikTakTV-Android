@@ -4,14 +4,50 @@
   const add = document.getElementById('addPane');
   const container = document.getElementById('multiviewPanes');
   const info = document.getElementById('multiviewStatus');
+  const layout = document.getElementById('multiviewLayout');
+  const capacities = { single: 1, side: 2, stack: 2, 'three-left': 3, 'three-top': 3, 'three-equal': 3, grid: 4, 'four-left': 4 };
   const panes = [];
+  let active;
+  try {
+    const saved = localStorage.getItem('tiktaktv-multiview-layout');
+    if (Object.hasOwn(capacities, saved)) layout.value = saved;
+  } catch {
+    // Layout selection remains available when browser storage is disabled.
+  }
 
   function update() {
+    const capacity = capacities[layout.value];
+    container.dataset.layout = layout.value;
+    panes.forEach((pane, index) => {
+      const visible = index < capacity;
+      pane.panel.hidden = !visible;
+      if (!visible) pane.video.muted = true;
+    });
+    if (active?.panel.hidden) selectPane(panes[0]);
     add.disabled = !channels.length || panes.length === 4;
     info.hidden = !!channels.length;
   }
 
+  layout.addEventListener('change', () => {
+    update();
+    try { localStorage.setItem('tiktaktv-multiview-layout', layout.value); } catch {}
+  });
+
+  function selectPane(pane) {
+    active = pane;
+    for (const other of panes) {
+      const focused = other === pane;
+      other.panel.classList.toggle('active-pane', focused);
+      other.video.muted = !focused;
+      other.sound.textContent = focused ? 'Sound on' : 'Listen';
+      other.sound.setAttribute('aria-pressed', String(focused));
+    }
+  }
+
   function reset(pane) {
+    pane.generation++;
+    clearTimeout(pane.retry);
+    pane.retry = null;
     if (pane.hls) pane.hls.destroy();
     pane.hls = null;
     pane.video.pause();
@@ -20,19 +56,45 @@
     pane.notice.textContent = '';
   }
 
-  function choose(pane, channel) {
+  function reconnect(pane, channel, generation) {
+    if (generation !== pane.generation || pane.retry) return;
+    if (pane.attempts >= 3) {
+      pane.failed.add(channel.url.href);
+      const matchName = value => value.toLowerCase().replace(/\b(?:4k|uhd|fhd|hd|sd|hevc)\b/g, '').replace(/\s+/g, ' ').trim();
+      const backup = channels.find(candidate => matchName(candidate.name) === matchName(channel.name) &&
+        !pane.failed.has(candidate.url.href));
+      if (backup) {
+        pane.attempts = 0;
+        pane.select.value = String(channels.indexOf(backup));
+        startChannel(pane, backup);
+      } else {
+        pane.notice.textContent = 'Could not reconnect. Select the channel to try again.';
+      }
+      return;
+    }
+    pane.notice.textContent = 'Reconnecting…';
+    pane.retry = setTimeout(() => {
+      pane.retry = null;
+      if (generation !== pane.generation) return;
+      startChannel(pane, channel);
+    }, Math.min(1000 * 2 ** pane.attempts, 8000));
+  }
+
+  function startChannel(pane, channel) {
     reset(pane);
-    if (!channel) return;
+    pane.attempts++;
+    const generation = pane.generation;
+    pane.channel = channel;
     const video = pane.video;
     const direct = /\.(mp4|webm|ogg|ogv|mov|m4v)$/i.test(channel.url.pathname);
     const start = () => video.play().catch(() => {
-      if (!video.error) pane.notice.textContent = 'Press Play to begin.';
+      if (!video.error && generation === pane.generation) pane.notice.textContent = 'Press Play to begin.';
     });
     if (!direct && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls && Hls.isSupported()) {
       pane.hls = new Hls();
       pane.hls.on(Hls.Events.MANIFEST_PARSED, start);
       pane.hls.on(Hls.Events.ERROR, (_, data) => {
-        if (data.fatal) pane.notice.textContent = 'Could not open this stream.';
+        if (data.fatal) reconnect(pane, channel, generation);
       });
       pane.hls.loadSource(channel.url.href);
       pane.hls.attachMedia(video);
@@ -44,20 +106,39 @@
 
   function populate(pane) {
     pane.select.replaceChildren(new Option('Choose a channel', ''));
-    channels.forEach((channel, index) => pane.select.append(new Option(channel.name, String(index))));
+    const groups = new Map();
+    channels.forEach((channel, index) => {
+      const group = channel.group || 'All channels';
+      if (!groups.has(group)) {
+        const node = document.createElement('optgroup');
+        node.label = group;
+        groups.set(group, node);
+        pane.select.append(node);
+      }
+      const current = (programs.get(channel.id) || []).find(entry => entry.start <= Date.now() && entry.end > Date.now());
+      groups.get(group).append(new Option(channel.name + (current ? ' · ' + current.name : ''), String(index)));
+    });
   }
 
   add.addEventListener('click', () => {
     if (add.disabled) return;
     const panel = document.createElement('article');
+    panel.tabIndex = 0;
+    panel.setAttribute('aria-label', 'Multiview screen ' + (panes.length + 1));
     const select = document.createElement('select');
     select.setAttribute('aria-label', 'Multiview channel');
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = 'Remove screen';
+    const sound = document.createElement('button');
+    sound.type = 'button';
+    sound.textContent = 'Listen';
+    const fullscreen = document.createElement('button');
+    fullscreen.type = 'button';
+    fullscreen.textContent = 'Fullscreen';
     const toolbar = document.createElement('div');
-    toolbar.className = 'inputRow';
-    toolbar.append(select, close);
+    toolbar.className = 'paneControls';
+    toolbar.append(select, sound, fullscreen, close);
     const video = document.createElement('video');
     video.controls = true;
     video.playsInline = true;
@@ -67,25 +148,47 @@
     const notice = document.createElement('p');
     notice.setAttribute('role', 'status');
     panel.append(toolbar, video, notice);
-    const pane = { panel, select, video, notice, hls: null };
+    const pane = { panel, select, video, sound, notice, hls: null, generation: 0, attempts: 0, retry: null, channel: null, failed: new Set() };
     populate(pane);
     panes.push(pane);
     container.append(panel);
+    if (panes.length > capacities[layout.value]) {
+      layout.value = panes.length === 2 ? 'side' : panes.length === 3 ? 'three-left' : 'grid';
+    }
     update();
+    selectPane(pane);
     select.focus();
-    select.addEventListener('change', () => choose(pane, select.value === '' ? null : channels[Number(select.value)]));
-    video.addEventListener('error', () => { notice.textContent = 'Could not open this stream.'; });
-    video.addEventListener('volumechange', () => {
-      if (!video.muted && video.volume > 0) {
-        for (const other of panes) {
-          if (other !== pane) other.video.muted = true;
-        }
+    panel.addEventListener('pointerdown', () => selectPane(pane));
+    panel.addEventListener('focusin', () => selectPane(pane));
+    sound.addEventListener('click', () => selectPane(pane));
+    fullscreen.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else if (panel.requestFullscreen) await panel.requestFullscreen();
+        else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      } catch {
+        notice.textContent = 'Use the video controls to enter fullscreen.';
       }
+    });
+    select.addEventListener('change', () => {
+      reset(pane);
+      pane.channel = select.value === '' ? null : channels[Number(select.value)];
+      pane.attempts = 0;
+      pane.failed.clear();
+      if (pane.channel) startChannel(pane, pane.channel);
+    });
+    video.addEventListener('playing', () => { pane.attempts = 0; pane.notice.textContent = ''; });
+    video.addEventListener('error', () => {
+      if (pane.channel) reconnect(pane, pane.channel, pane.generation);
+    });
+    video.addEventListener('volumechange', () => {
+      if (!video.muted && video.volume > 0 && active !== pane) selectPane(pane);
     });
     close.addEventListener('click', () => {
       reset(pane);
       panes.splice(panes.indexOf(pane), 1);
       panel.remove();
+      if (active === pane) selectPane(panes[0]);
       update();
       add.focus();
     });
@@ -94,6 +197,7 @@
   window.addEventListener('channelschanged', () => {
     for (const pane of panes) {
       reset(pane);
+      pane.channel = null;
       populate(pane);
     }
     update();

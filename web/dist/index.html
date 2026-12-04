@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#101317">
+<meta name="theme-color" content="#0d0d0f">
 <meta name="referrer" content="no-referrer">
 <title>TikTakTV</title>
 <link rel="stylesheet" href="style.css">
+<script defer src="shell.js"></script>
 <script defer src="hls.min.js"></script>
 <script defer src="friend-code.js"></script>
 <script defer src="catchup.js"></script>
@@ -18,39 +19,55 @@
 <script defer src="setup-storage.js"></script>
 </head>
 <body>
-<header><a href="./" class="brand"><span aria-hidden="true">▶</span> TikTakTV</a><nav aria-label="TikTakTV">
-<a href="#channels">Live TV</a>
-<a href="#guideGrid">TV guide</a>
-<a href="#multiview">Multiview</a>
-<a href="#onDemand">On Demand</a>
-<a href="#calendar">Calendar</a>
-<a href="#friendSetup">Friend Code</a>
-</nav></header>
-<main>
-<section class="watch" aria-labelledby="now">
-<h1 id="now">Watch live TV</h1>
-<video id="video" controls playsinline preload="none" aria-label="Stream player"></video>
+<a class="skip" href="#main">Skip to content</a>
+<header class="sidebar">
+<a href="#live" class="brand"><img src="wordmark.png" alt="TikTakTV"></a>
+<nav aria-label="Main navigation">
+<a href="#live" data-route="live"><span aria-hidden="true">▣</span> Live TV</a>
+<a href="#demand" data-route="demand"><span aria-hidden="true">▶</span> On Demand</a>
+<a href="#calendar" data-route="calendar"><span aria-hidden="true">◷</span> Calendar</a>
+<a href="#multiview" data-route="multiview"><span aria-hidden="true">▦</span> Multiview</a>
+<a href="#settings" data-route="settings"><span aria-hidden="true">⚙</span> Settings</a>
+</nav>
+</header>
+<main id="main">
+<div class="screen" data-screen="live">
+<div class="guideHeader">
+<div class="watch" aria-labelledby="now">
+<p id="eyebrow">Live TV</p>
+<h1 id="now">No playlist connected</h1>
+<div id="guideActions"><a class="primary" href="#settings">Add a playlist</a><a class="quiet" href="#multiview">Multiview</a></div>
 <button type="button" id="favoriteChannel" hidden aria-pressed="false">Add to favorites</button>
-<p id="status" role="status">Open a stream or import an M3U playlist to start watching.</p>
+<p id="status" role="status">Connect an M3U playlist or Xtream account to fill the TV guide.</p>
 <dl id="schedule" hidden>
 <dt>Now</dt><dd><span id="currentProgram"></span> <button type="button" id="restartProgram" hidden>Watch from start</button></dd>
 <dt>Next</dt><dd id="nextProgram"></dd>
 </dl>
-</section>
+</div>
+<div class="preview" id="previewPane" data-empty>
+<div class="previewPlaceholder" aria-hidden="true">▶</div>
+<video id="video" playsinline preload="none" aria-label="Stream player"></video>
+</div>
+</div>
+<div class="guideBody">
 <section class="channels" aria-labelledby="channels">
 <h2 id="channels">Channels</h2>
-<label for="search">Search channels</label>
+<label class="srOnly" for="search">Search channels</label>
 <input id="search" type="search" placeholder="Channel name or group" disabled>
-<label for="channelGroup">Group</label>
+<label class="srOnly" for="channelGroup">Channel group</label>
 <select id="channelGroup" disabled></select>
 <p id="channelCount" role="status">No playlist loaded</p>
 <ul id="channelList"></ul>
 </section>
 <section class="guide" aria-labelledby="guideGrid">
-<div class="sectionBar"><h2 id="guideGrid">TV guide</h2>
-<div><button type="button" id="earlier" disabled>Earlier</button> <button type="button" id="later" disabled>Later</button></div></div>
+<div class="sectionBar"><h2 id="guideGrid">Programme guide</h2>
+<div class="guideTools"><time id="guideClock"></time><button type="button" id="earlier" disabled>Earlier</button> <button type="button" id="later" disabled>Later</button></div></div>
 <div id="programmeGrid">Import an XMLTV guide to see programme listings.</div>
 </section>
+</div>
+</div>
+<div class="screen settingsScreen" data-screen="settings" hidden>
+<h1>Settings</h1>
 <section class="sources" aria-labelledby="sources">
 <h2 id="sources">Add a source</h2>
 <form id="sourceForm">
@@ -77,52 +94,6 @@
 <label for="guide">Import an XMLTV guide</label>
 <input id="guide" type="file" accept=".xml,.xmltv,application/xml,text/xml">
 <p id="guideStatus" role="status" hidden></p>
-</section>
-<section class="setup" aria-labelledby="multiview">
-<div class="sectionBar"><h2 id="multiview">Multiview</h2>
-<button id="addPane" type="button" disabled>Add screen</button></div>
-<p id="multiviewStatus">Load a playlist to watch up to four channels together.</p>
-<div id="multiviewPanes"></div>
-</section>
-<section class="setup" aria-labelledby="onDemand">
-<h2 id="onDemand">On Demand</h2>
-<section id="xtreamLibrary" hidden aria-labelledby="xtreamHeading">
-<h3 id="xtreamHeading">Provider library</h3>
-<label for="xtreamKind">Show</label>
-<select id="xtreamKind"><option value="movie">Movies</option><option value="series">Series</option></select>
-<label for="xtreamSearch">Search provider titles</label>
-<input id="xtreamSearch" type="search">
-<p id="xtreamLibraryStatus" role="status"></p>
-<ul id="xtreamTitles"></ul>
-</section>
-<details>
-<summary>Add-ons</summary>
-<form id="addonForm">
-<label for="addonUrl">Manifest URL</label>
-<div class="inputRow"><input type="url" id="addonUrl" required><button>Install</button></div>
-</form>
-<ul id="installedAddons"></ul>
-</details>
-<p id="catalogStatus" role="status">Install an add-on to browse its catalogs.</p>
-<ul id="addonCatalogs"></ul>
-<ul id="catalogItems"></ul>
-<h3>Collections</h3>
-<form id="collectionForm">
-<label for="collectionName">Collection name</label>
-<div class="inputRow"><input id="collectionName" required maxlength="100"><button>Create</button></div>
-</form>
-<ul id="collections"></ul>
-</section>
-<section class="setup" aria-labelledby="calendar">
-<h2 id="calendar">Calendar</h2>
-<div class="calendarFilters">
-<label for="calendarDate">Date <input id="calendarDate" type="date"></label>
-<label><input type="checkbox" id="calendarFavorites"> Favorite channels</label>
-<label><input type="checkbox" id="calendarSaved"> My programmes</label>
-<label><input type="checkbox" id="calendarSports"> Sports</label>
-</div>
-<p id="calendarStatus" role="status"></p>
-<ul id="calendarEntries"></ul>
 </section>
 <section class="setup" aria-labelledby="friendSetup">
 <h2 id="friendSetup">Friend Code</h2>
@@ -160,6 +131,64 @@
 <p>This saves your setup on this browser, including configured service keys and playlist logins.</p>
 <p id="storageStatus" role="status" hidden></p>
 </details>
+</section>
+</div>
+<section class="setup" data-screen="multiview" aria-labelledby="multiview" hidden>
+<div class="sectionBar"><h2 id="multiview">Multiview</h2>
+<button id="addPane" type="button" disabled>Add screen</button></div>
+<label for="multiviewLayout">Layout</label>
+<select id="multiviewLayout">
+<option value="single">One screen</option>
+<option value="side">Two side by side</option>
+<option value="stack">Two stacked</option>
+<option value="three-left">Three, large on left</option>
+<option value="three-top">Three, large on top</option>
+<option value="three-equal">Three equal</option>
+<option value="grid" selected>Four, grid</option>
+<option value="four-left">Four, large on left</option>
+</select>
+<p id="multiviewStatus">Load a playlist to watch up to four channels together.</p>
+<div id="multiviewPanes"></div>
+</section>
+<section class="setup" data-screen="demand" aria-labelledby="onDemand" hidden>
+<h2 id="onDemand">On Demand</h2>
+<section id="xtreamLibrary" hidden aria-labelledby="xtreamHeading">
+<h3 id="xtreamHeading">Provider library</h3>
+<label for="xtreamKind">Show</label>
+<select id="xtreamKind"><option value="movie">Movies</option><option value="series">Series</option></select>
+<label for="xtreamSearch">Search provider titles</label>
+<input id="xtreamSearch" type="search">
+<p id="xtreamLibraryStatus" role="status"></p>
+<ul id="xtreamTitles"></ul>
+</section>
+<details>
+<summary>Add-ons</summary>
+<form id="addonForm">
+<label for="addonUrl">Manifest URL</label>
+<div class="inputRow"><input type="url" id="addonUrl" required><button>Install</button></div>
+</form>
+<ul id="installedAddons"></ul>
+</details>
+<p id="catalogStatus" role="status">Install an add-on to browse its catalogs.</p>
+<ul id="addonCatalogs"></ul>
+<ul id="catalogItems"></ul>
+<h3>Collections</h3>
+<form id="collectionForm">
+<label for="collectionName">Collection name</label>
+<div class="inputRow"><input id="collectionName" required maxlength="100"><button>Create</button></div>
+</form>
+<ul id="collections"></ul>
+</section>
+<section class="setup" data-screen="calendar" aria-labelledby="calendar" hidden>
+<h2 id="calendar">Calendar</h2>
+<div class="calendarFilters">
+<label for="calendarDate">Date <input id="calendarDate" type="date"></label>
+<label><input type="checkbox" id="calendarFavorites"> Favorite channels</label>
+<label><input type="checkbox" id="calendarSaved"> My programmes</label>
+<label><input type="checkbox" id="calendarSports"> Sports</label>
+</div>
+<p id="calendarStatus" role="status"></p>
+<ul id="calendarEntries"></ul>
 </section>
 </main>
 </body>
