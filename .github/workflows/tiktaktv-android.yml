@@ -15,6 +15,9 @@ jobs:
   apk:
     if: github.repository == 'zachgus33/TikTakTV-Android'
     runs-on: ubuntu-latest
+    concurrency:
+      group: tiktaktv-preview-apk
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -26,22 +29,47 @@ jobs:
         with:
           go-version-file: vpn-android/native/go.mod
           cache-dependency-path: vpn-android/native/go.sum
-      - name: Install Android build tools
+      - name: Locate Android SDK tools
+        timeout-minutes: 6
         run: |
-          sdk="${ANDROID_HOME:-$RUNNER_TEMP/android-sdk}"
-          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "$manager" ]]; then
-            curl --fail --silent --show-error --location https://dl.google.com/android/repository/commandlinetools-linux-14742923_latest.zip --output "$RUNNER_TEMP/android-cli.zip"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$sdk" ]]; then sdk="$RUNNER_TEMP/android-sdk"; fi
+          manager=""
+          shopt -s nullglob
+          for candidate in "$sdk"/cmdline-tools/latest/bin/sdkmanager "$sdk"/cmdline-tools/*/bin/sdkmanager; do
+            if [[ -x "$candidate" ]]; then
+              manager="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$manager" ]]; then
+            echo "Downloading Android command-line tools"
+            curl --fail --silent --show-error --location --connect-timeout 15 --max-time 120 --retry 2 --retry-max-time 240 https://dl.google.com/android/repository/commandlinetools-linux-14742923_latest.zip --output "$RUNNER_TEMP/android-cli.zip"
             unzip -q "$RUNNER_TEMP/android-cli.zip" -d "$RUNNER_TEMP/android-cli"
             mkdir -p "$sdk/cmdline-tools"
-            mv "$RUNNER_TEMP/android-cli/cmdline-tools" "$sdk/cmdline-tools/latest"
+            mv "$RUNNER_TEMP/android-cli/cmdline-tools" "$sdk/cmdline-tools/tiktaktv"
+            manager="$sdk/cmdline-tools/tiktaktv/bin/sdkmanager"
           fi
-          set +o pipefail
-          yes | "$manager" --sdk_root="$sdk" --licenses
-          set -o pipefail
-          "$manager" --sdk_root="$sdk" 'platforms;android-36' 'ndk;29.0.14206865' 'cmake;3.22.1'
+          echo "Android SDK: $sdk"
+          echo "Android SDK manager: $manager"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "TIKTAKTV_SDKMANAGER=$manager" >> "$GITHUB_ENV"
+
+      - name: Install missing Android packages
+        timeout-minutes: 12
+        run: |
+          packages=()
+          [[ -f "$ANDROID_HOME/platforms/android-36/android.jar" ]] || packages+=('platforms;android-36')
+          [[ -f "$ANDROID_HOME/ndk/29.0.14206865/source.properties" ]] || packages+=('ndk;29.0.14206865')
+          [[ -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]] || packages+=('cmake;3.22.1')
+          if (( ${#packages[@]} == 0 )); then
+            echo "Required Android packages are already installed"
+            exit 0
+          fi
+          printf 'Installing %s\n' "${packages[@]}"
+          set +o pipefail
+          yes | timeout 10m "$TIKTAKTV_SDKMANAGER" --sdk_root="$ANDROID_HOME" --install --verbose "${packages[@]}"
       - name: Build sideloadable preview APKs
         env:
           CI_USE_DEBUG_SIGNING: 'true'
