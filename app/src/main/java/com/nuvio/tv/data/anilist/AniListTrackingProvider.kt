@@ -27,6 +27,9 @@ class AniListTrackingScrobbler @Inject constructor(
     store: AniListAuthStore, api: AniListApi, resolver: AniListPlaybackResolver
 ) : TrackingScrobbler {
     override val providerId = TrackingProviderId.ANILIST
+    // Resuming near the end still completes an episode. The monotonic list
+    // update prevents the duplicate-history problem of sessionless scrobbles.
+    override val acceptsSessionlessScrobbles = true
     private val reporter = AniListPlaybackReporter(store, api, resolver)
     override suspend fun scrobble(action: TrackingScrobbleAction, event: TrackingScrobbleEvent) = reporter.report(action, event)
 }

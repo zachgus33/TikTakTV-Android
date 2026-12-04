@@ -33,6 +33,7 @@ class AniListSettingsViewModel @Inject constructor(
     private var phoneScope: AniListScope? = null
 
     init {
+        repository.store.authorization() // Refresh expired state when opening settings.
         viewModelScope.launch {
             var profileId = state.value.profileId
             state.collect { account ->

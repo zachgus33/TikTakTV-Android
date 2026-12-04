@@ -64,4 +64,20 @@ class AniListPlaybackTest {
         AniListPlaybackReporter(store, api, resolver).report(TrackingScrobbleAction.STOP, TrackingScrobbleEvent(media(), 100.0))
         assertEquals(0, writes)
     }
+    @Test fun `an episode resumed beyond the completion bar still reports through the coordinator`() = runBlocking {
+        val store = AniListAuthStore(MemoryAniListPersistence())
+        val token = testAniListToken();store.connect(store.scope(), token, 42, "Viewer", aniListTokenExpiry(token)!!)
+        var writes = 0
+        val api = object : AniListApi {
+            override suspend fun query(token: String, query: String, variables: JsonObject): JsonObject {
+                if (query.startsWith("mutation")) writes++
+                return buildJsonObject { put("Media", entry(0)) }
+            }
+        }
+        val resolver = object : AniListPlaybackResolver { override suspend fun resolve(media: TrackingMediaReference) = directAniListTarget(media) }
+        val scrobbler = AniListTrackingScrobbler(store, api, resolver)
+        val failures = dispatchTrackingScrobble(listOf(scrobbler), TrackingScrobbleAction.STOP,
+            TrackingScrobbleEvent(media(), 100.0, sessionless = true, startProgressPercent = 90.0))
+        assertTrue(failures.isEmpty());assertEquals(1, writes)
+    }
 }
