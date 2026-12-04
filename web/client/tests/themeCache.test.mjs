@@ -57,7 +57,7 @@ test("profile startup keeps the navigation covered through the hydration handoff
     app,
     /const starting =\s*booting \|\| \(session !== null && !profilesSettled\) \|\| profileStarting;/,
   );
-  assert.match(app, /setBootSplashVisible\(starting && !deviceMode, \d+\)/);
+  assert.match(app, /setBootSplashVisible\(starting, \d+\)/);
   assert.match(css, /\.app-shell\.is-loading > \.bottom-nav,[^}]*visibility: hidden/);
 });
 

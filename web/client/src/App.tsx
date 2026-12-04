@@ -1,4 +1,4 @@
-import { DeviceApp } from "./components/DeviceApp";
+import { startDeviceSession } from "./lib/account";
 import { IptvView } from "./components/IptvView";
 import { ProfileGate } from "./components/ProfileGate";
 import { SessionUnavailable } from "./components/SessionUnavailable";
@@ -426,7 +426,6 @@ function sessionProfile(profiles: Profile[]): Profile | undefined {
 }
 
 export function App() {
-  const [deviceMode, setDeviceMode] = useState(() => localStorage.getItem("tiktaktv-device-mode") === "true");
   const [booting, setBooting] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -735,8 +734,8 @@ export function App() {
   const starting =
     booting || (session !== null && !profilesSettled) || profileStarting;
   useEffect(() => {
-    setBootSplashVisible(starting && !deviceMode, 420);
-  }, [starting, deviceMode]);
+    setBootSplashVisible(starting, 420);
+  }, [starting]);
   const [message, setMessage] = useState("");
   // Status notices are informational, not decisions to act on, so they clear
   // themselves rather than sitting over the page until dismissed.
@@ -2327,7 +2326,7 @@ export function App() {
   );
   if (booting)
     return null;
-  if (deviceMode) return <DeviceApp onAccount={() => { localStorage.removeItem("tiktaktv-device-mode"); setDeviceMode(false); }} />;
+
 
   if (!session && sessionUnavailable)
     return (
@@ -2342,7 +2341,7 @@ export function App() {
       />
     );
   if (!session)
-    return <AuthScreen onSession={setSession} onDevice={() => { localStorage.setItem("tiktaktv-device-mode", "true"); setDeviceMode(true); }} />;
+    return <AuthScreen onSession={setSession} onDevice={() => { void startDeviceSession().then(setSession); }} />;
   // Signed in but nobody chosen yet: the picker, and nothing else. A PIN
   // prompt on its own counts as chosen-but-locked, so it takes precedence.
   if (!profile && !pinTarget)
@@ -2463,7 +2462,7 @@ export function App() {
         {nav.map((item) => (
           <button
             key={item.key}
-            className={active === item.key ? "active" : ""}
+            className={active === item.key || (active === "tvsettings" && item.key === "settings") ? "active" : ""}
             title={t(item.label)}
             onClick={() => {
               setActive(item.key);
@@ -2564,7 +2563,10 @@ export function App() {
           }}
         />
       )}
-      <main className={`content${viewSwitching ? " is-switching" : ""}`}>
+      <main className={`content${viewSwitching ? " is-switching" : ""}${["live", "multiview", "friend", "tvsettings"].includes(deferredActive) ? " iptv-content" : ""}`}>
+        <div hidden={!["live", "multiview", "friend", "tvsettings"].includes(deferredActive)}>
+          <IptvView addons={addons} onImportAddons={updateAddons} page={deferredActive === "friend" || deferredActive === "tvsettings" ? "settings" : deferredActive === "multiview" ? "multiview" : "live"} />
+        </div>
         {/* The tab changes at once and the heavy list commits behind this.
             Without it a switch simply sat on the old page for a second or two,
             which reads as the tap not having registered. Only while the
@@ -2638,8 +2640,8 @@ export function App() {
             onOpen={openDetails}
             onMenu={(item, x, y) => setTitleMenu({ item, x, y })}
           />
-        ) : deferredActive === "live" || deferredActive === "multiview" || deferredActive === "friend" ? (
-          <IptvView page={deferredActive === "friend" ? "settings" : deferredActive} />
+        ) : deferredActive === "live" || deferredActive === "multiview" || deferredActive === "friend" || deferredActive === "tvsettings" ? (
+          null
         ) : deferredActive === "downloads" && platform.downloads ? (
           <Downloads
             downloads={platform.downloads}
@@ -2666,6 +2668,7 @@ export function App() {
           />
         ) : (
           <SettingsPage
+            onLiveSettings={() => setActive("tvsettings")}
             addons={addons}
             addonRows={addonRows}
             onToggleAddon={toggleAddon}
@@ -2727,7 +2730,7 @@ export function App() {
           {
             "--nav-index": Math.max(
               0,
-              nav.findIndex((item) => item.key === active),
+              nav.findIndex((item) => item.key === active || (active === "tvsettings" && item.key === "settings")),
             ),
             "--nav-count": nav.length,
           } as CSSProperties
@@ -2736,7 +2739,7 @@ export function App() {
         {nav.map((item) => (
           <button
             key={item.key}
-            className={active === item.key ? "active" : ""}
+            className={active === item.key || (active === "tvsettings" && item.key === "settings") ? "active" : ""}
             aria-current={active === item.key ? "page" : undefined}
             onClick={() => {
               setActive(item.key);
@@ -4590,6 +4593,7 @@ function IntegrationCredentialField({
 }
 
 function SettingsPage({
+  onLiveSettings,
   addons,
   addonRows,
   onToggleAddon,
@@ -4626,6 +4630,7 @@ function SettingsPage({
   onExternalPlayer,
   onSignOut,
 }: {
+  onLiveSettings(): void;
   addons: InstalledAddon[];
   addonRows: AddonRow[];
   onToggleAddon(index: number): void;
@@ -4778,7 +4783,8 @@ function SettingsPage({
   );
   return (
     <section className="settings-page" data-settings-category={category}>
-      <h1>{t("settings.title")}</h1>
+      <div className="page-head"><h1>{t("settings.title")}</h1>
+      <button className="secondary" onClick={onLiveSettings}><Tv /> Live TV settings</button></div>
       <div className="settings-desktop-layout">
       <nav className="settings-category-nav" aria-label={t("settings.categoriesLabel")}>
         {SETTINGS_CATEGORIES.map(({ key, labelKey, icon: Icon }) => (

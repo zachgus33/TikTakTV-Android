@@ -36,3 +36,58 @@ html.embedded .sidebar{display:none}html.embedded main{margin:0;padding:12px}htm
 #multiviewPanes article:fullscreen{background:#080a0d;display:flex;flex-direction:column;justify-content:center}
 #multiviewPanes article:fullscreen video{max-height:90dvh}
 @media(max-width:760px){#multiviewPanes[data-layout]{grid-template-columns:minmax(0,1fr)}#multiviewPanes[data-layout] article:first-child{grid-row:auto;grid-column:auto}}
+/* A single guide keeps channel identity and programme times aligned. */
+.guideHeader{min-height:180px;max-height:240px;padding-top:8px;gap:24px}
+.guideHeader .preview{max-height:190px}
+.guideHeader h1{font-size:1.8rem;margin-bottom:8px}
+.guideBody{grid-template-columns:210px minmax(0,1fr);gap:20px}
+#programmeGrid{min-height:420px;max-height:calc(100dvh - 380px);padding-top:0;border:1px solid var(--line);border-radius:10px;scrollbar-gutter:stable}
+#timeAxis,#channelList{min-width:900px}
+#channelList{display:block;max-height:none;overflow:visible}
+#channelList li+li{margin-top:0}
+#channelList .timelineChannel{border-right:1px solid var(--line);padding:14px 12px;font-size:.9rem;white-space:normal;overflow-wrap:anywhere;background:#151b24}
+#channelList .timelineChannel[aria-current=true]{background:#29415b;color:white}
+.timelineRow{grid-template-columns:190px repeat(36,minmax(0,1fr));min-height:72px}
+.timelineHeader{min-height:38px;align-items:center;padding-bottom:0;box-shadow:0 1px var(--line)}
+.timelineProgram{display:flex;flex-direction:column;justify-content:center;gap:6px;background:#1b222e;min-width:0;padding:8px 10px;color:#e6eaf1;white-space:nowrap}
+.timelineProgram span{overflow:hidden;text-overflow:ellipsis}
+.timelineProgram small{font-size:.75rem;color:var(--muted)}
+.timelineProgram.onNow{background:#253449;border-color:#415c7e}
+.timelineEmpty{grid-column:2 / -1;grid-row:1;margin:4px;padding:12px;text-align:left;color:#8490a0;background:#141a23;font-weight:400;border-color:#222b37}
+#guideProgress{margin:0 0 12px;font-size:.85rem}
+#groupList{max-height:calc(100dvh - 450px);overflow:auto;margin-top:16px}
+#groupList button{width:100%;display:flex;justify-content:space-between;gap:10px;text-align:left;background:transparent;border:0;font-size:.9rem;padding:12px 10px}
+#groupList button span{min-width:0;overflow-wrap:anywhere}
+#groupList button small{color:var(--muted)}
+#groupList button[aria-current=true]{background:#23364d;color:#d6e8ff}
+.guidePaging{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;font-size:.8rem;color:var(--muted)}
+.guidePaging button{font-size:.8rem;min-height:36px;padding:8px}
+@media(max-width:760px){
+ .guideHeader{max-height:none;grid-template-columns:minmax(0,1fr) 125px;min-height:150px;gap:12px}
+ .guideHeader .preview{max-height:100px}.guideHeader h1{font-size:1.25rem}#status{font-size:.85rem}
+ .guideBody{grid-template-columns:minmax(0,1fr)}#groupList{display:none}.channels #channelGroup{max-width:none}
+ #programmeGrid{max-height:65dvh}.timelineRow{grid-template-columns:150px repeat(36,minmax(0,1fr))}
+}
+.paneControls input,.paneControls select{flex:1 1 150px;min-width:100px;max-width:100%;font-size:.85rem}
+.paneControls small{color:var(--muted)}
+#multiviewPanes{height:calc(100dvh - 310px);min-height:360px;grid-auto-rows:minmax(0,1fr)}
+#multiviewPanes article{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;position:relative;padding:6px}
+#multiviewPanes article video{height:100%;min-height:0;aspect-ratio:auto;object-fit:contain;margin:0}
+#multiviewPanes article>p:not(:empty){position:absolute;bottom:8px;left:12px;right:12px;background:#080a0ddd;padding:8px;font-size:.8rem;pointer-events:none}
+.paneToolbar{display:flex;align-items:center;gap:6px;min-width:0}
+.paneToolbar>button{font-size:.75rem;min-height:30px;padding:5px 7px;white-space:nowrap}
+.panePicker{flex:1;min-width:0;border:0;padding:0;margin:0}
+.panePicker summary{margin:0;font-size:.85rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:8px;background:#202a38;border-radius:6px}
+.panePicker .paneControls{position:absolute;left:6px;right:6px;top:46px;padding:12px;z-index:5;background:#141c28f5;border:1px solid #526c8b;border-radius:10px;box-shadow:0 12px 30px #0007}
+#multiviewPanes[data-layout=grid]{grid-template-rows:repeat(2,minmax(0,1fr))}
+#multiviewPanes[data-layout=single],#multiviewPanes[data-layout=side],#multiviewPanes[data-layout=three-equal]{grid-template-rows:minmax(0,1fr)}
+#multiviewPanes[data-layout=three-left],#multiviewPanes[data-layout=three-top],#multiviewPanes[data-layout=stack]{grid-template-rows:repeat(2,minmax(0,1fr))}
+#multiviewPanes[data-layout=four-left]{grid-template-rows:repeat(3,minmax(0,1fr))}
+#multiviewPanes:has(article:only-child){grid-template-rows:minmax(0,1fr)}
+@media(max-width:760px){
+ #multiviewPanes{height:auto;min-height:0}
+ #multiviewPanes[data-layout] article{height:270px}
+ .paneToolbar{flex-wrap:wrap}.panePicker{flex-basis:100%}
+ .panePicker .paneControls{top:45px}
+ #multiviewPanes[data-layout]{grid-template-rows:none}
+}

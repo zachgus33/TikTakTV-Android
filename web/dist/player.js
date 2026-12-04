@@ -9,6 +9,12 @@ const favorite = document.getElementById('favoriteChannel');
 let favorites = new Set();
 let groups = [];
 let filterMode = 'all';
+let channelPage = 0;
+let channelMatches = [];
+const pageSize = 80;
+const groupList = document.getElementById('groupList');
+const previousChannels = document.getElementById('previousChannels');
+const nextChannels = document.getElementById('nextChannels');
 const list = document.getElementById('channelList');
 const count = document.getElementById('channelCount');
 const schedule = document.getElementById('schedule');
@@ -58,6 +64,7 @@ function parsePlaylist(content, base) {
         group: attributes['group-title'] || '',
         catchup: Catchup.fromAttributes(attributes)
       };
+      if (!pending.id) pending.id = pending.name;
     } else if (line && !line.startsWith('#')) {
       try {
         const url = mediaUrl(line, base);
@@ -73,46 +80,70 @@ function parsePlaylist(content, base) {
 
 function renderChannels() {
   const term = search.value.trim().toLowerCase();
-  const matches = channels.filter(channel =>
+  channelMatches = channels.filter(channel =>
     (filterMode === 'all' || (filterMode === 'favorites' ? favorites.has(channel.url.href) : channel.group === groups[Number(filterMode)])) &&
     (channel.name + ' ' + channel.group).toLowerCase().includes(term));
-  list.replaceChildren();
-  count.textContent = matches.length + (matches.length === 1 ? ' channel' : ' channels') +
-    (matches.length > 250 ? ' · Showing the first 250. Search to narrow the list.' : '');
-  drawGuide(matches);
-  for (const channel of matches.slice(0, 250)) {
-    const row = document.createElement('li');
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = channel.name;
-    if (channel.group) {
-      const group = document.createElement('small');
-      group.textContent = channel.group;
-      button.append(group);
-    }
-    button.setAttribute('aria-current', String(channel === selected));
-    button.addEventListener('click', () => {
-      tune(channel);
-      button.setAttribute('aria-current', 'true');
-    });
-    row.append(button);
-    list.append(row);
+  channelPage = Math.min(channelPage, Math.max(0, Math.ceil(channelMatches.length / pageSize) - 1));
+  count.textContent = channelMatches.length.toLocaleString() + ' channels';
+  previousChannels.disabled = channelPage === 0;
+  nextChannels.disabled = (channelPage + 1) * pageSize >= channelMatches.length;
+  document.getElementById('channelPage').textContent = channelMatches.length ?
+    (channelPage * pageSize + 1) + '–' + Math.min((channelPage + 1) * pageSize, channelMatches.length) +
+    ' of ' + channelMatches.length.toLocaleString() : 'No channels';
+  drawGuide(channelMatches.slice(channelPage * pageSize, (channelPage + 1) * pageSize));
+  for (const button of groupList.querySelectorAll('button')) {
+    button.setAttribute('aria-current', String(button.dataset.group === filterMode));
   }
 }
 
-function updateGroups() {
-  groups = Array.from(new Set(channels.map(channel => channel.group).filter(Boolean))).sort((a, b) => a.localeCompare(b));
-  filterMode = 'all';
-  groupFilter.replaceChildren(new Option('All channels', 'all'), new Option('Favorites', 'favorites'));
-  groups.forEach((group, index) => groupFilter.append(new Option(group, String(index))));
-  groupFilter.disabled = !channels.length;
-  groupFilter.value = filterMode;
+function chooseGroup(value) {
+  filterMode = value;
+  channelPage = 0;
+  groupFilter.value = value;
+  renderChannels();
+  try { localStorage.setItem('tiktaktv-channel-group', value === 'all' || value === 'favorites' ? value : groups[Number(value)]); } catch {}
 }
 
-groupFilter.addEventListener('change', () => {
-  filterMode = groupFilter.value;
-  renderChannels();
-});
+function updateGroups() {
+  // Retain the provider's category order and the channel order within each category.
+  groups = Array.from(new Set(channels.map(channel => channel.group || 'Uncategorized')));
+  const totals = new Map();
+  for (const channel of channels) {
+    const group = channel.group || 'Uncategorized';
+    channel.group = group;
+    totals.set(group, (totals.get(group) || 0) + 1);
+  }
+  let preferred;
+  try { preferred = localStorage.getItem('tiktaktv-channel-group'); } catch {}
+  filterMode = preferred === 'favorites' || preferred === 'all' ? preferred :
+    groups.includes(preferred) ? String(groups.indexOf(preferred)) : groups.length ? '0' : 'all';
+  groupFilter.replaceChildren(new Option('All channels', 'all'), new Option('Favorites', 'favorites'));
+  groupList.replaceChildren();
+  const options = [['all', 'All channels', channels.length], ['favorites', 'Favorites', favorites.size],
+    ...groups.map((group, index) => [String(index), group, totals.get(group)])];
+  for (const [value, label, total] of options) {
+    if (value !== 'all' && value !== 'favorites') groupFilter.append(new Option(label, value));
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.group = value;
+    const name = document.createElement('span');
+    name.textContent = label;
+    const size = document.createElement('small');
+    size.textContent = total.toLocaleString();
+    button.append(name, size);
+    button.addEventListener('click', () => chooseGroup(value));
+    row.append(button);
+    groupList.append(row);
+  }
+  groupFilter.disabled = !channels.length;
+  groupFilter.value = filterMode;
+  channelPage = 0;
+}
+
+groupFilter.addEventListener('change', () => chooseGroup(groupFilter.value));
+previousChannels.addEventListener('click', () => { channelPage--; renderChannels(); grid.scrollTop = 0; });
+nextChannels.addEventListener('click', () => { channelPage++; renderChannels(); grid.scrollTop = 0; });
 
 function updateFavorite() {
   favorite.hidden = !selected;
@@ -143,55 +174,71 @@ function tune(channel) {
 }
 
 function drawGuide(matches) {
-  earlier.disabled = later.disabled = !programs.size || !channels.length;
-  if (earlier.disabled) {
-    grid.textContent = 'Import an M3U playlist and XMLTV guide to see programme listings.';
-    return;
-  }
+  earlier.disabled = later.disabled = !channels.length;
   const start = Math.floor(Date.now() / halfHour) * halfHour + guideOffset * halfHour;
   const end = start + 6 * halfHour;
   const slot = halfHour / 6;
-  const table = document.createElement('div');
-  table.className = 'timeline';
-  const header = document.createElement('div');
+  const header = document.getElementById('timeAxis');
   header.className = 'timelineRow timelineHeader';
+  header.replaceChildren();
   for (let index = 0; index < 6; index++) {
     const time = document.createElement('span');
     time.style.gridColumn = (index * 6 + 2) + ' / span 6';
     time.textContent = clock.format(start + index * halfHour);
     header.append(time);
   }
-  table.append(header);
-  for (const channel of matches.slice(0, 250)) {
-    const row = document.createElement('div');
+  list.replaceChildren();
+  for (const channel of matches) {
+    const row = document.createElement('li');
     row.className = 'timelineRow';
     const button = document.createElement('button');
     button.className = 'timelineChannel';
     button.textContent = channel.name;
-    button.addEventListener('click', () => tune(channel));
+    button.setAttribute('aria-current', String(channel === selected));
+    button.addEventListener('click', () => {
+      tune(channel);
+      button.setAttribute('aria-current', 'true');
+    });
     row.append(button);
     const entries = programs.get(channel.id) || [];
+    let found = false;
     for (const entry of entries) {
-      if (entry.end <= start || entry.start >= end || entry.end <= entry.start) continue;
+      if (entry.end <= start) continue;
+      if (entry.start >= end) break;
+      if (entry.end <= entry.start) continue;
+      found = true;
       const replay = Catchup.url(channel, entry, Date.now());
-      const cell = document.createElement(replay ? 'button' : 'span');
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'timelineProgram';
       if (replay) {
-        cell.type = 'button';
         cell.setAttribute('aria-label', 'Replay ' + entry.name);
         cell.addEventListener('click', () => playReplay(channel, entry, replay));
+      } else {
+        cell.addEventListener('click', () => tune(channel));
       }
-      cell.className = 'timelineProgram';
       const from = Math.max(0, Math.floor((entry.start - start) / slot)) + 2;
-      const to = Math.min(36, Math.floor((entry.end - start) / slot)) + 2;
+      const to = Math.min(36, Math.ceil((entry.end - start) / slot)) + 2;
       cell.style.gridColumn = from + ' / ' + Math.max(from + 1, to);
       cell.style.gridRow = '1';
       cell.title = clock.format(entry.start) + ' · ' + entry.name;
-      cell.textContent = entry.name;
+      const label = document.createElement('span');
+      label.textContent = entry.name;
+      const time = document.createElement('small');
+      time.textContent = clock.format(entry.start) + ' – ' + clock.format(entry.end);
+      cell.append(label, time);
+      if (entry.start <= Date.now() && entry.end > Date.now()) cell.classList.add('onNow');
       row.append(cell);
     }
-    table.append(row);
+    if (!found) {
+      const empty = document.createElement('button');
+      empty.className = 'timelineEmpty';
+      empty.textContent = guideLoading ? 'Listings loading…' : 'No listings · Watch channel';
+      empty.addEventListener('click', () => tune(channel));
+      row.append(empty);
+    }
+    list.append(row);
   }
-  grid.replaceChildren(table);
 }
 
 earlier.addEventListener('click', () => {
@@ -213,9 +260,15 @@ function loadChannels(content, base) {
   const entries = parsePlaylist(content, base);
   if (!entries.length) throw new Error('No usable channel URLs were found in this playlist.');
   useChannels(entries);
+  const header = content.split(/\r?\n/, 1)[0];
+  const guide = /(?:x-tvg-url|url-tvg)="([^"]+)"/i.exec(header);
+  if (guide) {
+    try { loadGuide({ url: mediaUrl(guide[1].split(',')[0], base).href }).catch(() => {}); } catch {}
+  }
 }
 
 function useChannels(entries) {
+  cancelGuide();
   channels = entries;
   window.dispatchEvent(new Event('channelschanged'));
   selected = null;
@@ -269,7 +322,11 @@ video.addEventListener('playing', () => { status.textContent = 'Playing'; });
 video.addEventListener('error', () => {
   status.textContent = 'Could not play this stream. Check the URL and whether your browser supports its format.';
 });
-search.addEventListener('input', renderChannels);
+let searchTimer;
+search.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { channelPage = 0; renderChannels(); }, 100);
+});
 
 document.getElementById('sourceForm').addEventListener('submit', async event => {
   event.preventDefault();
@@ -322,37 +379,6 @@ document.getElementById('playlist').addEventListener('change', async event => {
   }
 });
 
-function xmltvTimestamp(value) {
-  const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s+([+-]\d{4}|Z))?$/.exec(value || '');
-  if (!match) return NaN;
-  const [, year, month, day, hour, minute, second, offset = 'Z'] = match;
-  const zone = offset === 'Z' ? offset : offset.slice(0, 3) + ':' + offset.slice(3);
-  return Date.parse(year + '-' + month + '-' + day + 'T' + hour + ':' + minute + ':' + second + zone);
-}
-
-function parseGuide(content) {
-  const guide = new DOMParser().parseFromString(content, 'application/xml');
-  if (guide.documentElement.localName !== 'tv') throw new Error('Choose a valid XMLTV file.');
-  const byChannel = new Map();
-  for (const entry of guide.querySelectorAll('programme')) {
-    const id = entry.getAttribute('channel');
-    const start = xmltvTimestamp(entry.getAttribute('start'));
-    const end = xmltvTimestamp(entry.getAttribute('stop'));
-    const name = entry.querySelector('title')?.textContent.trim();
-    if (!id || !name || !Number.isFinite(start)) continue;
-    if (!byChannel.has(id)) byChannel.set(id, []);
-    const categories = Array.from(entry.querySelectorAll('category'), node => node.textContent.trim()).filter(Boolean);
-    byChannel.get(id).push({ start, end, name, categories });
-  }
-  for (const entries of byChannel.values()) {
-    entries.sort((a, b) => a.start - b.start);
-    entries.forEach((entry, index) => {
-      if (!Number.isFinite(entry.end)) entry.end = entries[index + 1]?.start ?? entry.start;
-    });
-  }
-  return byChannel;
-}
-
 function playReplay(channel, entry, url) {
   begin();
   selected = channel;
@@ -381,28 +407,11 @@ function showSchedule() {
   nextProgram.textContent = next ? clock.format(next.start) + ' · ' + next.name : 'No upcoming listing';
 }
 
-let guideImport = 0;
-document.getElementById('guide').addEventListener('change', async event => {
+document.getElementById('guide').addEventListener('change', event => {
   const file = event.target.files[0];
   event.target.value = '';
-  if (!file) return;
-  const current = ++guideImport;
-  guideStatus.hidden = false;
-  guideStatus.textContent = 'Reading guide…';
-  try {
-    const entries = parseGuide(await file.text());
-    if (current !== guideImport) return;
-    if (!entries.size) throw new Error('No programme listings were found.');
-    programs = entries;
-    showSchedule();
-    renderChannels();
-    setupChanged();
-    guideStatus.textContent = 'Guide loaded. Listings appear for channels with matching TV guide IDs.';
-  } catch (error) {
-    if (current === guideImport) guideStatus.textContent = error.message;
-  }
+  if (file) loadGuide({ file }).catch(() => {});
 });
-setInterval(showSchedule, 60_000);
 
 const codeField = document.getElementById('friendCode');
 const codeStatus = document.getElementById('codeStatus');
@@ -433,6 +442,8 @@ function importableSetup(data) {
         }
         return { ...channel, url: mediaUrl(channel.url), catchup: Catchup.validate(channel.catchup) };
       }),
+      guideUrl: data.liveTv.guideUrl ? mediaUrl(data.liveTv.guideUrl).href : '',
+      guideUpdatedAt: Number(data.liveTv.guideUpdatedAt) || 0,
       favorites: new Set((data.liveTv.favorites || []).map(value => mediaUrl(value).href)),
       calendar: CalendarSetup.validate(data.liveTv.calendar),
       xtream: data.liveTv.xtream ? XtreamSetup.validate(data.liveTv.xtream) : null,
@@ -501,7 +512,7 @@ function exportSetup() {
   const calendar = CalendarSetup.export();
   if (channels.length || programs.size || xtream || calendar.length) setup.liveTv = {
     channels: channels.map(channel => ({ ...channel, url: channel.url.href })),
-    programs: Array.from(programs), xtream, favorites: Array.from(favorites), calendar
+    programs: Array.from(programs), guideUrl, guideUpdatedAt, xtream, favorites: Array.from(favorites), calendar
   };
   if (torboxKey.value.trim()) setup.torbox = { apiKey: torboxKey.value.trim() };
   return setup;
@@ -539,7 +550,10 @@ document.getElementById('previewCode').addEventListener('click', () => {
 
 function applySetup(setup) {
   if (setup.liveTv) {
+    cancelGuide();
     channels = setup.liveTv.channels;
+    guideUrl = setup.liveTv.guideUrl;
+    guideUpdatedAt = setup.liveTv.guideUpdatedAt;
     window.dispatchEvent(new Event('channelschanged'));
     programs = setup.liveTv.programs;
     favorites = setup.liveTv.favorites;
@@ -563,11 +577,17 @@ function applySetup(setup) {
   }
   CatalogSetup.apply(setup);
   setupChanged();
+  document.getElementById('guideProgress').textContent = programs.size ?
+    'Saved guide · ready to watch' : channels.length ? 'Channels ready · add or update your guide' : 'Add a playlist to get started.';
+  setTimeout(refreshGuideInBackground, 500);
 }
 
 applyCode.addEventListener('click', () => {
   if (!pendingSetup) return;
   applySetup(pendingSetup);
+  if (parent !== window && pendingSetup.addons) {
+    parent.postMessage({ type: 'tiktaktv:import-addons', addons: pendingSetup.addons }, location.origin);
+  }
   clearReview();
   codeField.value = '';
   saveCode.disabled = true;
@@ -645,4 +665,10 @@ document.getElementById('torboxRefresh').addEventListener('click', async () => {
   } catch {
     if (current === torboxOperation) torboxStatus.textContent = 'Could not load TorBox. Check your API key and connection.';
   }
+});
+
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.origin !== location.origin) return;
+  if (event.data?.type === 'tiktaktv:addons-applied') showCodeStatus('Friend Code setup applied to your add-ons.');
+  if (event.data?.type === 'tiktaktv:addons-error') showCodeStatus('Could not apply shared add-ons. Your other imported categories are available.');
 });

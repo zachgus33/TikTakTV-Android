@@ -11,6 +11,7 @@
 <script defer src="hls.min.js"></script>
 <script defer src="friend-code.js"></script>
 <script defer src="catchup.js"></script>
+<script defer src="guide-loader.js"></script>
 <script defer src="player.js"></script>
 <script defer src="catalog.js"></script>
 <script defer src="multiview.js"></script>
@@ -57,12 +58,15 @@
 <label class="srOnly" for="channelGroup">Channel group</label>
 <select id="channelGroup" disabled></select>
 <p id="channelCount" role="status">No playlist loaded</p>
-<ul id="channelList"></ul>
+<ul id="groupList"></ul>
 </section>
 <section class="guide" aria-labelledby="guideGrid">
 <div class="sectionBar"><h2 id="guideGrid">Programme guide</h2>
-<div class="guideTools"><time id="guideClock"></time><button type="button" id="earlier" disabled>Earlier</button> <button type="button" id="later" disabled>Later</button></div></div>
-<div id="programmeGrid">Import an XMLTV guide to see programme listings.</div>
+<div class="guideTools"><button type="button" id="refreshGuide">Update guide</button><time id="guideClock"></time><button type="button" id="earlier" disabled>Earlier</button> <button type="button" id="later" disabled>Later</button></div></div>
+<p id="guideProgress" role="status">Add a playlist to get started.</p>
+<div id="programmeGrid"><div id="timeAxis"></div><ul id="channelList"></ul></div>
+<div class="guidePaging"><button id="previousChannels" type="button" disabled>Previous channels</button>
+<span id="channelPage"></span><button id="nextChannels" type="button" disabled>Next channels</button></div>
 </section>
 </div>
 </div>
@@ -92,7 +96,7 @@
 <label for="playlist">Import an M3U file</label>
 <input id="playlist" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl">
 <label for="guide">Import an XMLTV guide</label>
-<input id="guide" type="file" accept=".xml,.xmltv,application/xml,text/xml">
+<input id="guide" type="file" accept=".xml,.xmltv,.gz,application/xml,text/xml">
 <p id="guideStatus" role="status" hidden></p>
 </section>
 <section class="setup" aria-labelledby="friendSetup">

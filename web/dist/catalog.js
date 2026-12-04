@@ -211,3 +211,17 @@ window.CatalogSetup = (() => {
     }
   });
 })();
+
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.origin !== location.origin || event.data?.type !== 'tiktaktv:addons' ||
+      !Array.isArray(event.data.addons)) return;
+  try {
+    const addons = event.data.addons.map(addon => ({
+      ...addon,
+      manifest: addon.manifest || { id: addon.url, name: addon.name || 'Add-on' }
+    }));
+    CatalogSetup.apply({ addons: CatalogSetup.validate('addons', addons) });
+  } catch {
+    // Invalid host data leaves the current configuration intact.
+  }
+});

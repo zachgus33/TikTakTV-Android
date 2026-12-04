@@ -64,10 +64,9 @@ window.XtreamSetup = (() => {
   }
 
   async function loadChannels(account) {
-    const [rows, groups, details] = await Promise.all([
+    const [rows, groups] = await Promise.all([
       api(account, 'get_live_streams'),
-      api(account, 'get_live_categories').catch(() => []),
-      api(account).catch(() => null)
+      api(account, 'get_live_categories').catch(() => [])
     ]);
     if (!Array.isArray(rows)) throw new Error('Provider rejected the live TV request.');
     const groupNames = new Map((Array.isArray(groups) ? groups : []).map(group =>
@@ -75,11 +74,11 @@ window.XtreamSetup = (() => {
     return rows.filter(row => /^\d+$/.test(String(row?.stream_id))).map(row => ({
       url: stream(account, 'live', row.stream_id, 'm3u8'),
       name: String(row.name || 'Unnamed channel'),
-      id: String(row.epg_channel_id || ''),
+      id: String(row.epg_channel_id || row.name || row.stream_id),
       group: groupNames.get(String(row.category_id)) || '',
       catchup: Number(row.tv_archive) === 1 ? Catchup.validate({
         type: 'xtream', days: Number(row.tv_archive_duration) || 1,
-        timezone: details?.server_info?.timezone || ''
+        timezone: ''
       }) : null
     }));
   }
@@ -218,19 +217,11 @@ window.XtreamSetup = (() => {
       if (account.vod) showLibrary();
       if (account.live) {
         const active = connection;
-        const activeChannels = channels;
-        try {
-          const response = await read(endpoint(account, 'xmltv.php'));
-          const guide = parseGuide(await response.text());
-          if (connection === active && channels === activeChannels && guide.size) {
-            programs = guide;
-            showSchedule();
-            renderChannels();
-            setupChanged();
+        loadGuide({ url: endpoint(account, 'xmltv.php').href }).catch(error => {
+          if (connection === active && error.message !== 'Guide update cancelled.') {
+            message.textContent = 'Channels ready. Guide update failed. Use Update guide to retry.';
           }
-        } catch {
-          if (connection === active) message.textContent = 'Provider connected. XMLTV guide unavailable.';
-        }
+        });
       }
     } catch {
       if (current === connection) message.textContent = 'Could not connect. Check the server, login and provider’s browser access.';

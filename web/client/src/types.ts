@@ -305,6 +305,7 @@ export type ExternalPlayerMode =
   | "iina"
   | "m3u";
 export type NavKey =
+  | "tvsettings"
   | "live"
   | "multiview"
   | "friend"

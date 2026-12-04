@@ -1,3 +1,4 @@
+import { deviceRequest, deviceSession } from "./deviceAccount";
 import type {
   Collection,
   CollectionFolder,
@@ -144,6 +145,7 @@ export async function signIn(
   email: string,
   password: string,
 ): Promise<Session> {
+  localStorage.removeItem("tiktaktv-device-mode");
   activeSession = null;
   const session = await platform.auth.signIn(backend, email, password);
   await platform.storage.set(CONFIG_KEY, backend);
@@ -164,7 +166,14 @@ export class SessionUnavailableError extends Error {}
  * Throws `SessionUnavailableError` when the backend could not be reached.
  * That is not being signed out, and must not be shown as if it were.
  */
+export async function startDeviceSession(): Promise<Session> {
+  localStorage.setItem("tiktaktv-device-mode", "true");
+  activeSession = deviceSession;
+  return deviceSession;
+}
+
 export async function restoreSession(): Promise<Session | null> {
+  if (localStorage.getItem("tiktaktv-device-mode") === "true") return startDeviceSession();
   activeSession = null;
   try {
     const session = await platform.auth.restore();
@@ -180,6 +189,7 @@ export async function restoreSession(): Promise<Session | null> {
 }
 
 export async function signOut(): Promise<void> {
+  localStorage.removeItem("tiktaktv-device-mode");
   activeSession = null;
   await platform.auth.signOut();
 }
@@ -189,6 +199,7 @@ async function secureAuthorized<T>(
   init: RequestInit = {},
 ): Promise<T> {
   if (!activeSession) throw new Error("Sign in first.");
+  if (activeSession.backend.url === deviceSession.backend.url) return deviceRequest<T>(path, init);
   const headers: Record<string, string> = {};
   new Headers(init.headers).forEach((value, key) => {
     headers[key] = value;

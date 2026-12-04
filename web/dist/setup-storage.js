@@ -8,6 +8,8 @@
   let ready = false;
   let savedChanges = 0;
   let pending = Promise.resolve();
+  let changedBeforeReady = false;
+  let saveTimer;
 
   function writeMessage(text) {
     message.hidden = false;
@@ -25,6 +27,10 @@
   }
 
   function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(commit, 250);
+  }
+  function commit() {
     const enabled = remember.checked;
     const revision = ++savedChanges;
     const snapshot = enabled ? exportSetup() : null;
@@ -45,9 +51,13 @@
     });
   }
 
-  remember.addEventListener('change', save);
+  remember.addEventListener('change', () => {
+    try { localStorage.setItem('tiktaktv-remember-setup', String(remember.checked)); } catch {}
+    save();
+  });
   window.addEventListener('setupchanged', () => {
-    if (ready && remember.checked) save();
+    if (!ready) changedBeforeReady = true;
+    else if (remember.checked) save();
   });
 
   try {
@@ -57,9 +67,11 @@
       database = request.result;
       database.onversionchange = () => database.close();
       remember.checked = false;
+      let enabled = true;
+      try { enabled = localStorage.getItem('tiktaktv-remember-setup') !== 'false'; } catch {}
       try {
         const data = await transaction('readonly', store => store.get(key));
-        if (data) {
+        if (data && !changedBeforeReady && enabled) {
           if (Object.keys(data).length) applySetup(importableSetup(data));
           remember.checked = true;
           writeMessage('Saved setup loaded.');
@@ -67,7 +79,9 @@
       } catch {
         writeMessage('Could not load saved setup.');
       }
+      remember.checked = enabled;
       ready = true;
+      if (changedBeforeReady && enabled) save();
       remember.disabled = false;
     };
     request.onerror = () => writeMessage('This browser does not allow setup storage.');

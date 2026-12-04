@@ -66,6 +66,7 @@
       if (backup) {
         pane.attempts = 0;
         pane.select.value = String(channels.indexOf(backup));
+        pane.heading.textContent = backup.name;
         startChannel(pane, backup);
       } else {
         pane.notice.textContent = 'Could not reconnect. Select the channel to try again.';
@@ -105,19 +106,36 @@
   }
 
   function populate(pane) {
+    const term = pane.search.value.trim().toLowerCase();
+    const matches = [];
+    for (let index = 0; index < channels.length; index++) {
+      const channel = channels[index];
+      if (pane.group.value !== 'all' && channel.group !== pane.group.value) continue;
+      if (term && !channel.name.toLowerCase().includes(term)) continue;
+      matches.push(index);
+    }
+    pane.offset = Math.min(pane.offset, Math.max(0, Math.ceil(matches.length / 100) - 1) * 100);
     pane.select.replaceChildren(new Option('Choose a channel', ''));
-    const groups = new Map();
-    channels.forEach((channel, index) => {
-      const group = channel.group || 'All channels';
-      if (!groups.has(group)) {
-        const node = document.createElement('optgroup');
-        node.label = group;
-        groups.set(group, node);
-        pane.select.append(node);
-      }
+    for (const index of matches.slice(pane.offset, pane.offset + 100)) {
+      const channel = channels[index];
       const current = (programs.get(channel.id) || []).find(entry => entry.start <= Date.now() && entry.end > Date.now());
-      groups.get(group).append(new Option(channel.name + (current ? ' · ' + current.name : ''), String(index)));
-    });
+      pane.select.append(new Option(channel.name + (current ? ' · ' + current.name : ''), String(index)));
+    }
+    const selectedIndex = channels.indexOf(pane.channel);
+    if (matches.slice(pane.offset, pane.offset + 100).includes(selectedIndex)) pane.select.value = String(selectedIndex);
+    pane.previous.disabled = pane.offset === 0;
+    pane.next.disabled = pane.offset + 100 >= matches.length;
+    pane.total.textContent = matches.length.toLocaleString() + ' channels';
+  }
+
+  function populateGroups(pane) {
+    pane.group.replaceChildren(new Option('All groups', 'all'));
+    for (const group of Array.from(new Set(channels.map(channel => channel.group)))) {
+      pane.group.append(new Option(group || 'Uncategorized', group));
+    }
+    if (pane.group.options.length > 1) pane.group.selectedIndex = 1;
+    pane.offset = 0;
+    populate(pane);
   }
 
   add.addEventListener('click', () => {
@@ -136,9 +154,31 @@
     const fullscreen = document.createElement('button');
     fullscreen.type = 'button';
     fullscreen.textContent = 'Fullscreen';
+    const group = document.createElement('select');
+    group.setAttribute('aria-label', 'Multiview group');
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = 'Find a channel';
+    search.setAttribute('aria-label', 'Find a multiview channel');
+    const previous = document.createElement('button');
+    previous.type = 'button';
+    previous.textContent = 'Previous';
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.textContent = 'Next';
+    const total = document.createElement('small');
     const toolbar = document.createElement('div');
-    toolbar.className = 'paneControls';
-    toolbar.append(select, sound, fullscreen, close);
+    toolbar.className = 'paneToolbar';
+    const picker = document.createElement('details');
+    picker.className = 'panePicker';
+    picker.open = true;
+    const heading = document.createElement('summary');
+    heading.textContent = 'Choose a channel';
+    const options = document.createElement('div');
+    options.className = 'paneControls';
+    options.append(group, search, select, previous, total, next);
+    picker.append(heading, options);
+    toolbar.append(picker, sound, fullscreen, close);
     const video = document.createElement('video');
     video.controls = true;
     video.playsInline = true;
@@ -148,8 +188,8 @@
     const notice = document.createElement('p');
     notice.setAttribute('role', 'status');
     panel.append(toolbar, video, notice);
-    const pane = { panel, select, video, sound, notice, hls: null, generation: 0, attempts: 0, retry: null, channel: null, failed: new Set() };
-    populate(pane);
+    const pane = { panel, picker, heading, select, group, search, previous, next, total, offset: 0, video, sound, notice, hls: null, generation: 0, attempts: 0, retry: null, channel: null, failed: new Set() };
+    populateGroups(pane);
     panes.push(pane);
     container.append(panel);
     if (panes.length > capacities[layout.value]) {
@@ -170,11 +210,23 @@
         notice.textContent = 'Use the video controls to enter fullscreen.';
       }
     });
+    let searchTimer;
+    search.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { pane.offset = 0; populate(pane); }, 100);
+    });
+    group.addEventListener('change', () => { pane.offset = 0; populate(pane); });
+    previous.addEventListener('click', () => { pane.offset -= 100; populate(pane); });
+    next.addEventListener('click', () => { pane.offset += 100; populate(pane); });
     select.addEventListener('change', () => {
       reset(pane);
       pane.channel = select.value === '' ? null : channels[Number(select.value)];
       pane.attempts = 0;
       pane.failed.clear();
+      if (pane.channel) {
+        pane.heading.textContent = pane.channel.name;
+        pane.picker.open = false;
+      }
       if (pane.channel) startChannel(pane, pane.channel);
     });
     video.addEventListener('playing', () => { pane.attempts = 0; pane.notice.textContent = ''; });
@@ -194,11 +246,14 @@
     });
   });
 
+  window.addEventListener('guideupdated', () => panes.forEach(populate));
   window.addEventListener('channelschanged', () => {
     for (const pane of panes) {
       reset(pane);
       pane.channel = null;
-      populate(pane);
+      pane.heading.textContent = 'Choose a channel';
+      pane.picker.open = true;
+      populateGroups(pane);
     }
     update();
   });
