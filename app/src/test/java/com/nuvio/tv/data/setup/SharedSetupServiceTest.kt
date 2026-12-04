@@ -140,7 +140,7 @@ class SharedSetupServiceTest {
             every {identity.currentClientId()} returns "tiktaktv-setup-test-client"
             every {postgrest.serializer} returns KotlinXSerializer()
             coEvery {addonSync.pushToRemote()} returns Result.success(Unit)
-            coEvery {collectionSync.pushToRemote()} returns Result.success(Unit)
+            coEvery {collectionSync.pushToRemote(any())} returns Result.success(Unit)
             coEvery {postgrest.rpc(any(),any<JsonObject>())} coAnswers {
                 val params=secondArg<JsonObject>()
                 val body=when(firstArg<String>()) {

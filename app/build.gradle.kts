@@ -238,6 +238,7 @@ android {
             keyPassword = releaseKeyPasswordValue
             storeFile = releaseStoreFilePath?.let(::file) ?: file("../nuviotv.jks")
             storePassword = releaseStorePasswordValue
+            storeType = env("NUVIO_RELEASE_STORE_TYPE") ?: "jks"
         }
     }
 

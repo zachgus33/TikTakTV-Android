@@ -70,9 +70,20 @@ jobs:
           printf 'Installing %s\n' "${packages[@]}"
           set +o pipefail
           yes | timeout 10m "$TIKTAKTV_SDKMANAGER" --sdk_root="$ANDROID_HOME" --install --verbose "${packages[@]}"
+      - name: Prepare TikTakTV signing key
+        env:
+          TIKTAKTV_SIGNING_KEYSTORE: ${{ secrets.TIKTAKTV_SIGNING_KEYSTORE }}
+        run: |
+          umask 077
+          printf '%s' "$TIKTAKTV_SIGNING_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/tiktaktv-signing.p12"
+          echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/tiktaktv-signing.p12" >> "$GITHUB_ENV"
+          echo "NUVIO_RELEASE_STORE_TYPE=PKCS12" >> "$GITHUB_ENV"
       - name: Test account and playback policies
         env:
-          CI_USE_DEBUG_SIGNING: 'true'
+          CI_USE_DEBUG_SIGNING: 'false'
+          NUVIO_RELEASE_KEY_ALIAS: tiktaktv
+          NUVIO_RELEASE_KEY_PASSWORD: ${{ secrets.TIKTAKTV_SIGNING_PASSWORD }}
+          NUVIO_RELEASE_STORE_PASSWORD: ${{ secrets.TIKTAKTV_SIGNING_PASSWORD }}
           NUVIO_SUPABASE_URL: ${{ vars.NUVIO_SUPABASE_URL }}
           NUVIO_SUPABASE_ANON_KEY: ${{ vars.NUVIO_SUPABASE_ANON_KEY }}
           TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}
@@ -82,7 +93,10 @@ jobs:
         run: bash .github/scripts/gradle-with-retry.sh :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.data.anilist.*' --tests 'com.nuvio.tv.data.setup.*' --tests 'com.nuvio.tv.core.sync.ProviderCredentialModelsTest' --tests 'com.nuvio.tv.data.repository.TraktOAuthTransportTest' --tests 'com.nuvio.tv.core.tracking.*' -PlivetvTestBuild=true -PtiktaktvPreview=true
       - name: Build sideloadable preview APKs
         env:
-          CI_USE_DEBUG_SIGNING: 'true'
+          CI_USE_DEBUG_SIGNING: 'false'
+          NUVIO_RELEASE_KEY_ALIAS: tiktaktv
+          NUVIO_RELEASE_KEY_PASSWORD: ${{ secrets.TIKTAKTV_SIGNING_PASSWORD }}
+          NUVIO_RELEASE_STORE_PASSWORD: ${{ secrets.TIKTAKTV_SIGNING_PASSWORD }}
           NUVIO_SUPABASE_URL: ${{ vars.NUVIO_SUPABASE_URL }}
           NUVIO_SUPABASE_ANON_KEY: ${{ vars.NUVIO_SUPABASE_ANON_KEY }}
           TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}

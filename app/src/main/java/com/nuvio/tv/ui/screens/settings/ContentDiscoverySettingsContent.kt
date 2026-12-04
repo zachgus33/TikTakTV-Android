@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Power
 import androidx.compose.material.icons.filled.Reorder
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ internal fun ContentDiscoverySettingsContent(
     onNavigateToAddons: () -> Unit,
     onNavigateToPlugins: () -> Unit,
     onNavigateToHomeRows: () -> Unit,
+    onNavigateToCollections: () -> Unit,
     showPlugins: Boolean,
     showHomeRows: Boolean,
     initialFocusRequester: FocusRequester?
@@ -72,6 +74,10 @@ internal fun ContentDiscoverySettingsContent(
                 returnFocus = FOCUS_TOP
                 onNavigateToHomeRows()
             },
+            onNavigateToCollections = {
+                returnFocus = "collections"
+                onNavigateToCollections()
+            },
             onNavigateToServers = { serverPage = SERVERS_PAGE },
             showPlugins = showPlugins,
             showHomeRows = showHomeRows,
@@ -100,6 +106,7 @@ private fun ContentDiscoveryHub(
     onNavigateToAddons: () -> Unit,
     onNavigateToPlugins: () -> Unit,
     onNavigateToHomeRows: () -> Unit,
+    onNavigateToCollections: () -> Unit,
     onNavigateToServers: () -> Unit,
     showPlugins: Boolean,
     showHomeRows: Boolean,
@@ -136,6 +143,13 @@ private fun ContentDiscoveryHub(
                 onClick = onNavigateToAddons,
                 leadingIcon = Icons.Default.Extension,
                 modifier = focusModifier(focusAddons)
+            )
+            SettingsActionRow(
+                title = "Collections",
+                subtitle = "Import, export and delete your collections.",
+                onClick = onNavigateToCollections,
+                leadingIcon = Icons.Default.Folder,
+                modifier = focusModifier(returnFocus == "collections")
             )
             SettingsActionRow(
                 title = stringResource(R.string.settings_media_servers),

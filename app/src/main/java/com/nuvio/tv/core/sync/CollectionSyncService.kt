@@ -28,7 +28,8 @@ class CollectionSyncService @Inject constructor(
     private val authManager: AuthManager,
     private val collectionsDataStore: CollectionsDataStore,
     private val profileManager: ProfileManager,
-    private val syncClientIdentity: SyncClientIdentity
+    private val syncClientIdentity: SyncClientIdentity,
+    private val setupOutbox: com.nuvio.tv.data.setup.SharedSetupOutbox? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -50,7 +51,7 @@ class CollectionSyncService @Inject constructor(
      * Push local collections JSON to Supabase via RPC.
      * Uses a SECURITY DEFINER function to handle RLS for linked devices.
      */
-    suspend fun pushToRemote(): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun pushToRemote(mirrorSetup: Boolean = true): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val profileId = profileManager.activeProfileId.value
             val json = collectionsDataStore.exportCurrentProfileJson()
@@ -71,6 +72,7 @@ class CollectionSyncService @Inject constructor(
                 postgrest.rpc("sync_push_collections", params)
             }
 
+            if (mirrorSetup) setupOutbox?.queue(profileId, buildJsonObject { put("collections", collectionsJsonElement) })
             Log.d(TAG, "Pushed collections to remote for profile $profileId")
             Result.success(Unit)
         } catch (e: Exception) {

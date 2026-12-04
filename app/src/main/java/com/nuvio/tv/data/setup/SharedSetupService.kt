@@ -50,8 +50,8 @@ class SharedSetupService @Inject constructor(
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
     private val documentKey = stringPreferencesKey("applied_document")
-    private val outboxKey = stringPreferencesKey("pending_patch")
-    private val outboxOwner = stringPreferencesKey("pending_owner")
+    private val outboxKey = SharedSetupOutbox.PATCH
+    private val outboxOwner = SharedSetupOutbox.OWNER
     val status = MutableStateFlow("Sign in to sync Friend Code setup with your account.")
 
     init {
@@ -65,12 +65,19 @@ class SharedSetupService @Inject constructor(
                     return@collectLatest
                 }
                 authority.loading(expected.userId, expected.profileId)
-                while (currentCoroutineContext().isActive) {
+                suspend fun attempt() {
                     runCatching { sync(expected) }.onFailure {
                         if (it is CancellationException) throw it
                         status.value = "Account sync unavailable. Imported setup stays on this TV; use Sync now to retry."
                     }
-                    delay(30_000)
+                }
+                coroutineScope {
+                    launch {
+                        while (currentCoroutineContext().isActive) { attempt(); delay(30_000) }
+                    }
+                    // Only local pending patches trigger this path. Remote application
+                    // changes the applied-document key and never echoes a new patch.
+                    store(expected).data.map { it[outboxKey] }.distinctUntilChanged().filterNotNull().collect { attempt() }
                 }
             }
         }
@@ -86,7 +93,7 @@ class SharedSetupService @Inject constructor(
         return owner
     }
     private fun requireScope(expected: SetupScope) { check(current() == expected) { "Account or profile changed." } }
-    private fun store(expected: SetupScope) = factory.get(expected.profileId, "tiktaktv_setup_state")
+    private fun store(expected: SetupScope) = factory.get(expected.profileId, SharedSetupOutbox.FEATURE)
 
     private suspend fun request(name: String, params: JsonObject) = try { postgrest.rpc(name, params) }
     catch (error: Exception) { if (!auth.refreshSessionIfJwtExpired(error)) throw error; postgrest.rpc(name,params) }
@@ -161,7 +168,7 @@ class SharedSetupService @Inject constructor(
         requireScope(expected)
         if (patch.containsKey("addons")) addonSync.pushToRemote().getOrThrow()
         requireScope(expected)
-        if ((patch["collections"] as? JsonArray)?.all { it.jsonObject["folders"] is JsonArray } == true) collectionSync.pushToRemote().getOrThrow()
+        if ((patch["collections"] as? JsonArray)?.all { it.jsonObject["folders"] is JsonArray } == true) collectionSync.pushToRemote(mirrorSetup = false).getOrThrow()
         requireScope(expected)
         (patch["torbox"] as? JsonObject)?.let { torbox ->
             val rows=request("sync_pull_provider_credentials",buildJsonObject {put("p_profile_id",expected.profileId)})
