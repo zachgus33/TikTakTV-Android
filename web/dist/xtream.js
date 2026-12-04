@@ -213,6 +213,7 @@ window.XtreamSetup = (() => {
       if (account.live && !entries.length) throw new Error('The provider returned no channels.');
       if (account.live) useChannels(entries);
       apply(account);
+      setupChanged();
       message.textContent = 'Provider connected.';
       if (account.vod) showLibrary();
       if (account.live) {
@@ -225,6 +226,7 @@ window.XtreamSetup = (() => {
             programs = guide;
             showSchedule();
             renderChannels();
+            setupChanged();
           }
         } catch {
           if (connection === active) message.textContent = 'Provider connected. XMLTV guide unavailable.';

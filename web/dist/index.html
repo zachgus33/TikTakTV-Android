@@ -14,6 +14,8 @@
 <script defer src="catalog.js"></script>
 <script defer src="multiview.js"></script>
 <script defer src="xtream.js"></script>
+<script defer src="calendar.js"></script>
+<script defer src="setup-storage.js"></script>
 </head>
 <body>
 <header><a href="./" class="brand"><span aria-hidden="true">▶</span> TikTakTV</a><nav aria-label="TikTakTV">
@@ -21,6 +23,7 @@
 <a href="#guideGrid">TV guide</a>
 <a href="#multiview">Multiview</a>
 <a href="#onDemand">On Demand</a>
+<a href="#calendar">Calendar</a>
 <a href="#friendSetup">Friend Code</a>
 </nav></header>
 <main>
@@ -110,6 +113,17 @@
 </form>
 <ul id="collections"></ul>
 </section>
+<section class="setup" aria-labelledby="calendar">
+<h2 id="calendar">Calendar</h2>
+<div class="calendarFilters">
+<label for="calendarDate">Date <input id="calendarDate" type="date"></label>
+<label><input type="checkbox" id="calendarFavorites"> Favorite channels</label>
+<label><input type="checkbox" id="calendarSaved"> My programmes</label>
+<label><input type="checkbox" id="calendarSports"> Sports</label>
+</div>
+<p id="calendarStatus" role="status"></p>
+<ul id="calendarEntries"></ul>
+</section>
 <section class="setup" aria-labelledby="friendSetup">
 <h2 id="friendSetup">Friend Code</h2>
 <details>
@@ -140,6 +154,12 @@
 <input id="codeFile" type="file" accept=".tttv,text/plain">
 <button type="button" id="applyCode" hidden>Apply setup</button>
 <p id="codeStatus" role="status" hidden></p>
+<details>
+<summary>Setup on this device</summary>
+<label><input type="checkbox" id="rememberSetup" autocomplete="off" disabled> Remember my setup on this browser</label>
+<p>This saves your setup on this browser, including configured service keys and playlist logins.</p>
+<p id="storageStatus" role="status" hidden></p>
+</details>
 </section>
 </main>
 </body>

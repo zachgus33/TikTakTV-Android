@@ -112,6 +112,7 @@ window.CatalogSetup = (() => {
       if (!collection.items.some(entry => entry.id === item.id && entry.type === item.type)) collection.items.push(item);
       save.value = '';
       renderCollections();
+      setupChanged();
     });
     row(items, playItem, save);
   }
@@ -141,6 +142,7 @@ window.CatalogSetup = (() => {
       row(installed, addon.manifest.name, ' ', button('Remove', () => {
         addons = addons.filter(entry => entry !== addon);
         renderAddons();
+        setupChanged();
       }));
       for (const catalog of Array.isArray(addon.manifest.catalogs) ? addon.manifest.catalogs : []) {
         if (typeof catalog?.type !== 'string' || typeof catalog.id !== 'string') continue;
@@ -171,6 +173,7 @@ window.CatalogSetup = (() => {
       validate('addons', [addon]);
       addons = addons.filter(entry => entry.url !== addon.url).concat(addon);
       renderAddons();
+      setupChanged();
       input.value = '';
     } catch {
       catalogStatus.textContent = 'Could not install this add-on. Check the manifest URL and browser access.';
@@ -184,6 +187,7 @@ window.CatalogSetup = (() => {
     if (!name || collections.some(collection => collection.name === name)) return;
     collections.push({ name, items: [] });
     renderCollections();
+    setupChanged();
     input.value = '';
   });
 

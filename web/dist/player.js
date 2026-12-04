@@ -29,6 +29,10 @@ let hls;
 let operation = 0;
 let request;
 
+function setupChanged() {
+  window.dispatchEvent(new Event('setupchanged'));
+}
+
 function mediaUrl(value, base) {
   const url = new URL(value, base);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
@@ -124,6 +128,7 @@ favorite.addEventListener('click', () => {
   else favorites.add(href);
   updateFavorite();
   renderChannels();
+  setupChanged();
 });
 
 updateGroups();
@@ -220,6 +225,7 @@ function useChannels(entries) {
   updateGroups();
   renderChannels();
   status.textContent = 'Choose a channel to watch.';
+  setupChanged();
 }
 
 function play(url, name, fromPlaylist) {
@@ -329,7 +335,8 @@ function parseGuide(content) {
     const name = entry.querySelector('title')?.textContent.trim();
     if (!id || !name || !Number.isFinite(start)) continue;
     if (!byChannel.has(id)) byChannel.set(id, []);
-    byChannel.get(id).push({ start, end, name });
+    const categories = Array.from(entry.querySelectorAll('category'), node => node.textContent.trim()).filter(Boolean);
+    byChannel.get(id).push({ start, end, name, categories });
   }
   for (const entries of byChannel.values()) {
     entries.sort((a, b) => a.start - b.start);
@@ -383,6 +390,7 @@ document.getElementById('guide').addEventListener('change', async event => {
     programs = entries;
     showSchedule();
     renderChannels();
+    setupChanged();
     guideStatus.textContent = 'Guide loaded. Listings appear for channels with matching TV guide IDs.';
   } catch (error) {
     if (current === guideImport) guideStatus.textContent = error.message;
@@ -420,6 +428,7 @@ function importableSetup(data) {
         return { ...channel, url: mediaUrl(channel.url), catchup: Catchup.validate(channel.catchup) };
       }),
       favorites: new Set((data.liveTv.favorites || []).map(value => mediaUrl(value).href)),
+      calendar: CalendarSetup.validate(data.liveTv.calendar),
       xtream: data.liveTv.xtream ? XtreamSetup.validate(data.liveTv.xtream) : null,
       programs: new Map(data.liveTv.programs.map(([id, entries]) => {
         if (typeof id !== 'string' || !Array.isArray(entries) || entries.some(entry =>
@@ -480,17 +489,24 @@ document.getElementById('codeFile').addEventListener('change', async event => {
     showCodeStatus('Could not read this Friend Code file.');
   }
 });
+function exportSetup() {
+  const setup = CatalogSetup.export();
+  const xtream = XtreamSetup.export();
+  const calendar = CalendarSetup.export();
+  if (channels.length || programs.size || xtream || calendar.length) setup.liveTv = {
+    channels: channels.map(channel => ({ ...channel, url: channel.url.href })),
+    programs: Array.from(programs), xtream, favorites: Array.from(favorites), calendar
+  };
+  if (torboxKey.value.trim()) setup.torbox = { apiKey: torboxKey.value.trim() };
+  return setup;
+}
+
 document.getElementById('createCode').addEventListener('click', () => {
   clearReview();
   saveCode.disabled = true;
   try {
     const selected = Array.from(document.querySelectorAll('#shareSections input:checked'), input => input.value);
-    const setup = CatalogSetup.export();
-    const xtream = XtreamSetup.export();
-    if (channels.length || programs.size || xtream) setup.liveTv = {
-      channels, programs: Array.from(programs), xtream, favorites: Array.from(favorites)
-    };
-    if (torboxKey.value.trim()) setup.torbox = { apiKey: torboxKey.value.trim() };
+    const setup = exportSetup();
     if (selected.some(section => !Object.hasOwn(setup, section))) {
       throw new Error('Add setup data for every selected category before creating a code.');
     }
@@ -515,14 +531,14 @@ document.getElementById('previewCode').addEventListener('click', () => {
   }
 });
 
-applyCode.addEventListener('click', () => {
-  if (!pendingSetup) return;
-  if (pendingSetup.liveTv) {
-    channels = pendingSetup.liveTv.channels;
+function applySetup(setup) {
+  if (setup.liveTv) {
+    channels = setup.liveTv.channels;
     window.dispatchEvent(new Event('channelschanged'));
-    programs = pendingSetup.liveTv.programs;
-    favorites = pendingSetup.liveTv.favorites;
-    XtreamSetup.apply(pendingSetup.liveTv.xtream);
+    programs = setup.liveTv.programs;
+    favorites = setup.liveTv.favorites;
+    XtreamSetup.apply(setup.liveTv.xtream);
+    CalendarSetup.apply(setup.liveTv.calendar);
     selected = null;
     showSchedule();
     search.value = '';
@@ -530,11 +546,17 @@ applyCode.addEventListener('click', () => {
     updateGroups();
     renderChannels();
   }
-  if (pendingSetup.torbox) {
-    torboxKey.value = pendingSetup.torbox.apiKey;
+  if (setup.torbox) {
+    torboxKey.value = setup.torbox.apiKey;
     clearTorboxLibrary();
   }
-  CatalogSetup.apply(pendingSetup);
+  CatalogSetup.apply(setup);
+  setupChanged();
+}
+
+applyCode.addEventListener('click', () => {
+  if (!pendingSetup) return;
+  applySetup(pendingSetup);
   clearReview();
   codeField.value = '';
   saveCode.disabled = true;
@@ -548,6 +570,7 @@ function clearTorboxLibrary() {
   torboxStatus.hidden = true;
 }
 torboxKey.addEventListener('input', clearTorboxLibrary);
+torboxKey.addEventListener('change', setupChanged);
 
 async function torboxRequest(path, data) {
   const response = await fetch('./api/torbox/' + path, {
