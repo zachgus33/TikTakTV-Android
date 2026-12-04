@@ -368,6 +368,9 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
     lateinit var startupSyncService: StartupSyncService
 
     @Inject
+    lateinit var sharedSetupService: com.nuvio.tv.data.setup.SharedSetupService
+
+    @Inject
     lateinit var profileSyncService: ProfileSyncService
 
     @Inject

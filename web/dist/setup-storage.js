@@ -1,9 +1,13 @@
 'use strict';
 
 (() => {
+  let resolveReady;
+  window.setupStorageReady = new Promise(resolve => { resolveReady = resolve; });
   const remember = document.getElementById('rememberSetup');
   const message = document.getElementById('storageStatus');
-  const key = 'current';
+  const params = new URLSearchParams(location.search);
+  const scope = params.get('scope');
+  const key = scope ? 'account:' + scope : 'current';
   let database;
   let ready = false;
   let savedChanges = 0;
@@ -70,9 +74,11 @@
       let enabled = true;
       try { enabled = localStorage.getItem('tiktaktv-remember-setup') !== 'false'; } catch {}
       try {
-        const data = await transaction('readonly', store => store.get(key));
+        let data = await transaction('readonly', store => store.get(key));
+        // Legacy browser-wide setup belongs only to device mode, never to a signed-in account.
+        if (!data && scope && params.get('device') === '1') data = await transaction('readonly', store => store.get('current'));
         if (data && !changedBeforeReady && enabled) {
-          if (Object.keys(data).length) applySetup(importableSetup(data));
+          if (Object.keys(data).length) { window.applyingAccountSetup = true; try { applySetup(importableSetup(data)); } finally { window.applyingAccountSetup = false; } }
           remember.checked = true;
           writeMessage('Saved setup loaded.');
         }
@@ -81,11 +87,13 @@
       }
       remember.checked = enabled;
       ready = true;
+      resolveReady();
       if (changedBeforeReady && enabled) save();
       remember.disabled = false;
     };
-    request.onerror = () => writeMessage('This browser does not allow setup storage.');
+    request.onerror = () => { resolveReady(); writeMessage('This browser does not allow setup storage.'); };
   } catch {
+    resolveReady();
     writeMessage('This browser does not allow setup storage.');
   }
 })();

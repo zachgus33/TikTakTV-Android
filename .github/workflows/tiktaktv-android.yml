@@ -77,7 +77,7 @@ jobs:
           SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
           ANILIST_TV_CLIENT_ID: ${{ vars.ANILIST_TV_CLIENT_ID }}
           ANILIST_PIN_CLIENT_ID: ${{ vars.ANILIST_PIN_CLIENT_ID }}
-        run: ./gradlew :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.data.anilist.*' --tests 'com.nuvio.tv.data.repository.TraktOAuthTransportTest' --tests 'com.nuvio.tv.core.tracking.*' -PlivetvTestBuild=true
+        run: bash .github/scripts/gradle-with-retry.sh :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.data.anilist.*' --tests 'com.nuvio.tv.data.setup.*' --tests 'com.nuvio.tv.core.sync.ProviderCredentialModelsTest' --tests 'com.nuvio.tv.data.repository.TraktOAuthTransportTest' --tests 'com.nuvio.tv.core.tracking.*' -PlivetvTestBuild=true
       - name: Build sideloadable preview APKs
         env:
           CI_USE_DEBUG_SIGNING: 'true'
@@ -85,7 +85,7 @@ jobs:
           SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
           ANILIST_TV_CLIENT_ID: ${{ vars.ANILIST_TV_CLIENT_ID }}
           ANILIST_PIN_CLIENT_ID: ${{ vars.ANILIST_PIN_CLIENT_ID }}
-        run: ./gradlew :app:assembleFullRelease -PlivetvTestBuild=true
+        run: bash .github/scripts/gradle-with-retry.sh :app:assembleFullRelease -PlivetvTestBuild=true
       - name: Package OpenVPN corresponding source
         run: python3 vpn-android/ci/package-openvpn2-sources.py --output app/build/outputs/apk/full/release/openvpn2-corresponding-source.tar.gz
       - uses: actions/upload-artifact@v4

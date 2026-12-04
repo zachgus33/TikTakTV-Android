@@ -118,6 +118,7 @@ private enum class IntegrationSettingsSection {
     Tmdb,
     MdbList,
     AniList,
+    FriendCode,
     AnimeSkip
 }
 
@@ -1169,6 +1170,7 @@ private fun IntegrationSettingsContent(
         onSelectSection(IntegrationSettingsSection.Hub)
     }
     val aniListFocusRequester = remember { FocusRequester() }
+    val friendCodeFocusRequester = remember { FocusRequester() }
     val hubEntryFocusRequester = when (hubReturnSection) {
         IntegrationSettingsSection.Hub ->
             initialFocusRequester ?: hubFocusRequester
@@ -1177,6 +1179,7 @@ private fun IntegrationSettingsContent(
         IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
         IntegrationSettingsSection.MdbList -> mdbListFocusRequester
         IntegrationSettingsSection.AniList -> aniListFocusRequester
+        IntegrationSettingsSection.FriendCode -> friendCodeFocusRequester
         IntegrationSettingsSection.AnimeSkip -> animeSkipFocusRequester
     }
     val hubEntryTargetSection = hubReturnSection.takeIf {
@@ -1192,6 +1195,7 @@ private fun IntegrationSettingsContent(
             IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
             IntegrationSettingsSection.MdbList -> mdbListFocusRequester
             IntegrationSettingsSection.AniList -> aniListFocusRequester
+        IntegrationSettingsSection.FriendCode -> friendCodeFocusRequester
             IntegrationSettingsSection.AnimeSkip -> animeSkipFocusRequester
         }
         runCatching { requester.requestFocus() }
@@ -1271,6 +1275,12 @@ private fun IntegrationSettingsContent(
                                     }
                                 )
                             }
+                            item(key = "integration_hub_friend_code") {
+                                SettingsActionRow(title = "Friend Codes", subtitle = "Import and share setup across your website and TV account.",
+                                    leadingIcon = Icons.Default.Sync,
+                                    onClick = { onSelectSection(IntegrationSettingsSection.FriendCode) },
+                                    modifier = if (hubEntryTargetSection == IntegrationSettingsSection.FriendCode) Modifier.focusRequester(hubEntryFocusRequester) else Modifier)
+                            }
                             item(key = "integration_hub_anilist") {
                                 SettingsActionRow(
                                     title = stringResource(R.string.anilist_name),
@@ -1322,6 +1332,10 @@ private fun IntegrationSettingsContent(
             MDBListSettingsContent(
                 initialFocusRequester = mdbListFocusRequester
             )
+        }
+
+        IntegrationSettingsSection.FriendCode -> {
+            FriendCodeSettingsContent(initialFocusRequester = friendCodeFocusRequester)
         }
 
         IntegrationSettingsSection.AniList -> {

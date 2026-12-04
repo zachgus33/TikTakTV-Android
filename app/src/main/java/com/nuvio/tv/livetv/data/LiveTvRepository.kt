@@ -3802,6 +3802,14 @@ class LiveTvRepository @Inject constructor(
     ): Boolean {
         val label: (Context) -> String = { localized -> localized.getString(R.string.iptv_repository_status_downloading_playlist_label, pl.name) }
         val url = pl.resolvedUrl()
+        if (url.startsWith("tiktaktv-shared:")) {
+            val name = url.removePrefix("tiktaktv-shared:")
+            require(name.matches(Regex("profile-[1-9][0-9]*\\.m3u"))) { "Invalid saved playlist." }
+            val saved = File(context.filesDir, "shared-setup/$name")
+            check(saved.isFile) { "Saved Friend Code channels are unavailable. Sync your account again." }
+            saved.copyTo(file, overwrite = true)
+            return true
+        }
         if (pl.userAgent.isNotBlank()) return download(url, file, pl.userAgent, progressLabel = label, full = full)
         val first = pl.fallbackUserAgent.ifBlank { DEFAULT_UA }
         val second = if (first == DEFAULT_UA) PLAYER_UA else DEFAULT_UA

@@ -53,3 +53,16 @@ internal fun shouldSeedProviderCredentials(
     val remoteProviders = rows.mapTo(mutableSetOf()) { row -> row.provider.lowercase() }
     return snapshot.values.any { credential -> credential.provider.lowercase() !in remoteProviders }
 }
+
+/** Credential pushes replace the provider list. Keep complete records owned by
+ * other clients and fields this native version does not understand. */
+internal fun mergeCredentialWrite(snapshot: ProviderCredentialSnapshot, remote: List<SupabaseProviderCredential>): List<SupabaseProviderCredential> {
+    val rows = remote.associateByTo(linkedMapOf()) { it.provider.lowercase() }
+    snapshot.values.forEach { credential ->
+        val name = credential.provider.lowercase()
+        val prior = rows[name]
+        rows[name] = SupabaseProviderCredential(name,
+            kotlinx.serialization.json.JsonObject((prior?.credentialJson ?: buildJsonObject {}) + credential.credentialJson()))
+    }
+    return rows.values.toList()
+}

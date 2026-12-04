@@ -9,6 +9,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProviderCredentialModelsTest {
+    @Test fun nativeCredentialSavePreservesWebTrackerConnections() {
+        val snapshot=ProviderCredentialSnapshot(1,listOf(ProviderCredentialValue("debrid:torbox","api_key","new")))
+        val remote=listOf(
+            SupabaseProviderCredential("tracking:anilist",buildJsonObject { put("access_token","keep") }),
+            SupabaseProviderCredential("debrid:torbox",buildJsonObject { put("api_key","old");put("future","keep") })
+        )
+        val merged=mergeCredentialWrite(snapshot,remote)
+        assertEquals(remote[0],merged[0])
+        assertEquals("keep", merged[1].credentialJson["future"]?.toString()?.trim('"'))
+        assertEquals("new", merged[1].credentialJson["api_key"]?.toString()?.trim('"'))
+    }
+
     @Test
     fun completeRemoteSnapshotDoesNotRequireSeeding() {
         val snapshot = ProviderCredentialSnapshot(

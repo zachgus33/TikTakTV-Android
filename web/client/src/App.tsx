@@ -2615,7 +2615,7 @@ export function App() {
       )}
       <main className={`content${viewSwitching ? " is-switching" : ""}${["live", "sports", "multiview", "friend", "tvsettings"].includes(deferredActive) ? " iptv-content" : ""}`}>
         <div hidden={!["live", "sports", "multiview", "friend", "tvsettings"].includes(deferredActive)}>
-          <IptvView onNavigate={page => setActive(page === "settings" ? "tvsettings" : page as NavKey)} addons={addons} onImportAddons={updateAddons} page={deferredActive === "friend" || deferredActive === "tvsettings" ? "settings" : deferredActive === "sports" ? "sports" : deferredActive === "multiview" ? "multiview" : "live"} />
+          <IptvView key={JSON.stringify([session.backend.url,session.user.id,profile?.profileIndex])} session={session} profileIndex={profile?.profileIndex ?? 1} collections={collections} onImportCollections={rows => setCollections(rows)} onImportCredentials={rows => setProviderCredentials(rows)} onNavigate={page => setActive(page === "settings" ? "tvsettings" : page as NavKey)} addons={addons} onImportAddons={updateAddons} page={deferredActive === "friend" || deferredActive === "tvsettings" ? "settings" : deferredActive === "sports" ? "sports" : deferredActive === "multiview" ? "multiview" : "live"} />
         </div>
         {/* The tab changes at once and the heavy list commits behind this.
             Without it a switch simply sat on the old page for a second or two,

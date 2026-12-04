@@ -46,6 +46,7 @@ window.CatalogSetup = (() => {
       }
     } else {
       for (const collection of entries) {
+        if (typeof collection?.title === 'string' && Array.isArray(collection.folders)) continue;
         if (typeof collection?.name !== 'string' || !Array.isArray(collection.items) ||
             collection.items.some(item => typeof item?.id !== 'string' || typeof item.type !== 'string' ||
               typeof item.name !== 'string')) throw new Error('Invalid collection data.');
@@ -155,6 +156,7 @@ window.CatalogSetup = (() => {
   function renderCollections() {
     collectionList.replaceChildren();
     for (const collection of collections) {
+      if (Array.isArray(collection.folders)) { row(collectionList, document.createTextNode(collection.title)); continue; }
       row(collectionList, button(collection.name + ' (' + collection.items.length + ')', () => {
         ++browsing;
         items.replaceChildren();
@@ -220,7 +222,9 @@ window.addEventListener('message', event => {
       ...addon,
       manifest: addon.manifest || { id: addon.url, name: addon.name || 'Add-on' }
     }));
-    CatalogSetup.apply({ addons: CatalogSetup.validate('addons', addons) });
+    const setup = { addons: CatalogSetup.validate('addons', addons) };
+    if (Array.isArray(event.data.collections)) setup.collections = CatalogSetup.validate('collections', event.data.collections);
+    CatalogSetup.apply(setup);
   } catch {
     // Invalid host data leaves the current configuration intact.
   }

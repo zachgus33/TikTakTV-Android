@@ -155,7 +155,10 @@ class ProviderCredentialSyncService @Inject constructor(
     }
 
     private suspend fun pushSnapshot(snapshot: ProviderCredentialSnapshot) {
-        val params = credentialParams(snapshot)
+        val expected = currentScope(snapshot.profileId) ?: error("Sign in first.")
+        val remote = pullRows(snapshot.profileId)
+        requireCurrentScope(expected)
+        val params = credentialParams(snapshot, mergeCredentialWrite(snapshot, remote))
         withJwtRefreshRetry {
             postgrest.rpc("sync_push_provider_credentials", params)
         }
@@ -175,14 +178,13 @@ class ProviderCredentialSyncService @Inject constructor(
         return response.decodeList()
     }
 
-    private fun credentialParams(snapshot: ProviderCredentialSnapshot) = buildJsonObject {
+    private fun credentialParams(snapshot: ProviderCredentialSnapshot, completeRows: List<SupabaseProviderCredential>? = null) = buildJsonObject {
         put("p_profile_id", snapshot.profileId)
         put("p_credentials", buildJsonArray {
-            snapshot.values.forEach { credential ->
-                addJsonObject {
-                    put("provider", credential.provider)
-                    put("credential_json", credential.credentialJson())
-                }
+            if (completeRows != null) completeRows.forEach { row ->
+                addJsonObject { put("provider", row.provider); put("credential_json", row.credentialJson) }
+            } else snapshot.values.forEach { credential ->
+                addJsonObject { put("provider", credential.provider); put("credential_json", credential.credentialJson()) }
             }
         })
         putSyncOriginClientId(syncClientIdentity)

@@ -37,6 +37,10 @@ let request;
 
 function setupChanged() {
   window.dispatchEvent(new Event('setupchanged'));
+  if (parent !== window && !window.applyingAccountSetup && window.accountSetupReady) {
+    clearTimeout(window.accountSetupTimer);
+    window.accountSetupTimer = setTimeout(() => parent.postMessage({type:'tiktaktv:setup-changed',setup:exportSetup()},location.origin),300);
+  }
 }
 
 function mediaUrl(value, base) {
@@ -268,6 +272,7 @@ function loadChannels(content, base) {
 }
 
 function useChannels(entries) {
+  portableLiveTvExtras = {};
   cancelGuide();
   channels = entries;
   window.dispatchEvent(new Event('channelschanged'));
@@ -422,6 +427,8 @@ const torboxStatus = document.getElementById('torboxStatus');
 const torboxFiles = document.getElementById('torboxFiles');
 const sectionNames = { collections: 'Collections', addons: 'Add-ons', torbox: 'TorBox with its API key', liveTv: 'Live TV' };
 let pendingSetup = null;
+let portableLiveTvExtras = {};
+let portableTorboxExtras = {};
 
 function showCodeStatus(message) {
   codeStatus.hidden = false;
@@ -431,10 +438,11 @@ function showCodeStatus(message) {
 function importableSetup(data) {
   const setup = {};
   if (data.liveTv) {
-    if (!Array.isArray(data.liveTv.channels) || !Array.isArray(data.liveTv.programs)) {
+    if (!Array.isArray(data.liveTv.channels) || (data.liveTv.programs != null && !Array.isArray(data.liveTv.programs))) {
       throw new Error('The Live TV setup is invalid.');
     }
     setup.liveTv = {
+      ...data.liveTv,
       channels: data.liveTv.channels.map(channel => {
         if (typeof channel.name !== 'string' || typeof channel.group !== 'string' ||
             typeof channel.id !== 'string' || typeof channel.url !== 'string') {
@@ -449,7 +457,7 @@ function importableSetup(data) {
       calendar: CalendarSetup.validate(data.liveTv.calendar),
       sports: SportsHub.validate(data.liveTv.sports),
       xtream: data.liveTv.xtream ? XtreamSetup.validate(data.liveTv.xtream) : null,
-      programs: new Map(data.liveTv.programs.map(([id, entries]) => {
+      programs: new Map((data.liveTv.programs || []).map(([id, entries]) => {
         if (typeof id !== 'string' || !Array.isArray(entries) || entries.some(entry =>
           !Number.isFinite(entry.start) || !Number.isFinite(entry.end) || typeof entry.name !== 'string')) {
           throw new Error('The Friend Code contains an invalid guide.');
@@ -513,10 +521,11 @@ function exportSetup() {
   const xtream = XtreamSetup.export();
   const calendar = CalendarSetup.export();
   if (channels.length || programs.size || xtream || calendar.length || SportsHub.preferences.teams.length || SportsHub.preferences.leagues.length || SportsHub.preferences.sports.length) setup.liveTv = {
+    ...portableLiveTvExtras,
     channels: channels.map(channel => ({ ...channel, url: channel.url.href })),
     programs: Array.from(programs), guideUrl, guideUpdatedAt, guideSchema, xtream, favorites: Array.from(favorites), calendar, sports: SportsHub.export()
   };
-  if (torboxKey.value.trim()) setup.torbox = { apiKey: torboxKey.value.trim() };
+  if (torboxKey.value.trim()) setup.torbox = { ...portableTorboxExtras, apiKey: torboxKey.value.trim() };
   return setup;
 }
 
@@ -553,6 +562,8 @@ document.getElementById('previewCode').addEventListener('click', () => {
 function applySetup(setup) {
   if (setup.liveTv) {
     cancelGuide();
+    portableLiveTvExtras = { ...setup.liveTv };
+    delete portableLiveTvExtras.channels; delete portableLiveTvExtras.programs;
     channels = setup.liveTv.channels;
     guideUrl = setup.liveTv.guideUrl;
     guideUpdatedAt = setup.liveTv.guideUpdatedAt;
@@ -576,6 +587,7 @@ function applySetup(setup) {
     }
   }
   if (setup.torbox) {
+    portableTorboxExtras = { ...setup.torbox };
     torboxKey.value = setup.torbox.apiKey;
     clearTorboxLibrary();
   }
@@ -675,4 +687,28 @@ window.addEventListener('message', event => {
   if (event.source !== parent || event.origin !== location.origin) return;
   if (event.data?.type === 'tiktaktv:addons-applied') showCodeStatus('Friend Code setup applied to your add-ons.');
   if (event.data?.type === 'tiktaktv:addons-error') showCodeStatus('Could not apply shared add-ons. Your other imported categories are available.');
+});
+
+
+window.addEventListener('message', async event => {
+  if (parent === window || event.source !== parent || event.origin !== location.origin) return;
+  if (event.data?.type === 'tiktaktv:setup-saved') { showCodeStatus(event.data.deviceOnly ? 'Setup saved on this device. Sign in to sync with your TV.' : 'Setup saved to your account. Sign in on your other device to load it.'); return; }
+  if (event.data?.type === 'tiktaktv:setup-save-error') { showCodeStatus('Setup applied here. Account sync failed; use Sync now to retry before switching devices.'); return; }
+  if (event.data?.type !== 'tiktaktv:account-setup') return;
+  await window.setupStorageReady;
+  window.applyingAccountSetup = true;
+  try {
+    const raw = structuredClone(event.data.setup);
+    if (raw.liveTv) {
+      // A matching browser cache can supply listings immediately. A different
+      // playlist starts a fresh guide download without showing stale listings.
+      const sameChannels = JSON.stringify(raw.liveTv.channels) === JSON.stringify(channels.map(channel=>({...channel,url:channel.url.href})));
+      raw.liveTv.programs = sameChannels ? Array.from(programs) : [];
+      raw.liveTv.guideUpdatedAt = sameChannels ? guideUpdatedAt : 0;
+      raw.liveTv.guideSchema = sameChannels ? guideSchema : 0;
+    }
+    if (Object.keys(raw).length) applySetup(importableSetup(raw));
+    window.accountSetupReady = true;
+  } catch { showCodeStatus('The saved account setup could not be applied. Your local setup is kept.'); }
+  finally { window.applyingAccountSetup = false; }
 });

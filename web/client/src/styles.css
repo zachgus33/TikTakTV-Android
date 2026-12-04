@@ -10283,3 +10283,11 @@ body.is-locked {
 .tracking-pairing>strong{font-size:24px;letter-spacing:.12em}.tracking-pairing a{display:flex;align-items:center;gap:8px}
 .tracking-card p[role=status]{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 @media(max-width:900px){.tracking-grid{grid-template-columns:1fr}}
+
+.setup-sync-status {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  min-height:36px; padding:4px 12px; color:var(--muted); font-size:12px;
+  border-bottom:1px solid var(--border);
+}
+.setup-sync-status button { flex:none; padding:5px 10px; font-size:12px; }
+.iptv-content .iptv-frame { height:calc(100% - 45px); }

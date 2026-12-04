@@ -399,7 +399,14 @@ class ProfileSettingsSyncService @Inject constructor(
         profileId: Int,
         settingsJson: JsonObject? = null
     ) {
-        val resolvedSettingsJson = settingsJson ?: exportSettingsBlob(profileId)
+        val localSettingsJson = settingsJson ?: exportSettingsBlob(profileId)
+        // The website and TV Friend Code service own this portable feature.
+        // Generic TV settings export only knows its own preference stores.
+        // Re-read before replacing the row so an unrelated volume/theme save
+        // cannot erase setup imported from another device.
+        val resolvedSettingsJson = com.nuvio.tv.data.setup.SharedSetupCodec.preserveFeature(
+            localSettingsJson, pullProfileFromRemote(profileId)
+        )
         val params = buildJsonObject {
             put("p_profile_id", profileId)
             put("p_settings_json", resolvedSettingsJson)
