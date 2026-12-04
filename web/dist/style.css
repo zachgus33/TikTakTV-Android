@@ -59,3 +59,10 @@ button:disabled{opacity:.45;cursor:default}
 #multiviewPanes video{margin-top:.5rem}
 #multiviewPanes p:empty{display:none}
 @media(max-width:760px){#multiviewPanes{grid-template-columns:minmax(0,1fr)}}
+#xtreamForm input[type="checkbox"]{width:auto;min-height:0;accent-color:var(--accent)}
+#xtreamForm,#xtreamLibrary{margin-block:.75rem}
+#xtreamKind{padding:.5rem;color:inherit;background:#101317;border:1px solid var(--line);border-radius:.45rem}
+button.timelineProgram{border-color:#526c42;color:var(--accent);min-height:0;text-align:left}
+#restartProgram{min-height:2rem;padding:.25rem .5rem}
+#channelGroup{width:100%;min-height:2.75rem;font:inherit;padding:.5rem .65rem;color:inherit;background:#101317;border:1px solid var(--line);border-radius:.45rem}
+#favoriteChannel{margin-top:.75rem}

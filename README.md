@@ -3,7 +3,7 @@
 TikTakTV is a GPLv3 fork of [NuvioPlusIPTV](https://github.com/homelessbrian/NuvioPlusIPTV), based on [NuvioTV](https://github.com/NuvioMedia/NuvioTV).
 
 - **TV app** for Android TV, Google TV, Android boxes, and compatible Fire OS devices running Android API 24 or higher. Find preview build artifacts in [GitHub Actions](https://github.com/zachgus33/TikTakTV-Android/actions/workflows/tiktaktv-android.yml).
-- **Browser development build** in `web/dist`. It supports M3U and XMLTV, browser-compatible streams, HTTP add-on catalogs, and collections. TorBox library playback uses the same-origin gateway in `web/server`. Remote playlists and JavaScript HLS require cross-origin access from the provider.
+- **Browser development build** in `web/dist`. It supports M3U and XMLTV, Xtream live channels and on-demand catalogs, catch-up where the provider offers browser-compatible streams, multiview, channel favorites, HTTP add-on catalogs, and collections. TorBox library playback uses the same-origin gateway in `web/server`. Remote playlists and JavaScript HLS require cross-origin access from the provider.
 - **Local web development** from the repository root with `node web/server/dev.mjs`. Open `http://127.0.0.1:8000`.
 
 Friend Code includes complete setup records for each checked category. Categories start unchecked. A code containing TorBox includes the API key, and an add-on configuration or playlist URL may carry credentials. Codes are readable by anyone who receives them. The current browser build keeps imported setup in memory for the open tab.

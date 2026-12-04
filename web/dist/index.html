@@ -9,9 +9,11 @@
 <link rel="stylesheet" href="style.css">
 <script defer src="hls.min.js"></script>
 <script defer src="friend-code.js"></script>
+<script defer src="catchup.js"></script>
 <script defer src="player.js"></script>
 <script defer src="catalog.js"></script>
 <script defer src="multiview.js"></script>
+<script defer src="xtream.js"></script>
 </head>
 <body>
 <header><a href="./" class="brand"><span aria-hidden="true">▶</span> TikTakTV</a><nav aria-label="TikTakTV">
@@ -25,9 +27,10 @@
 <section class="watch" aria-labelledby="now">
 <h1 id="now">Watch live TV</h1>
 <video id="video" controls playsinline preload="none" aria-label="Stream player"></video>
+<button type="button" id="favoriteChannel" hidden aria-pressed="false">Add to favorites</button>
 <p id="status" role="status">Open a stream or import an M3U playlist to start watching.</p>
 <dl id="schedule" hidden>
-<dt>Now</dt><dd id="currentProgram"></dd>
+<dt>Now</dt><dd><span id="currentProgram"></span> <button type="button" id="restartProgram" hidden>Watch from start</button></dd>
 <dt>Next</dt><dd id="nextProgram"></dd>
 </dl>
 </section>
@@ -35,6 +38,8 @@
 <h2 id="channels">Channels</h2>
 <label for="search">Search channels</label>
 <input id="search" type="search" placeholder="Channel name or group" disabled>
+<label for="channelGroup">Group</label>
+<select id="channelGroup" disabled></select>
 <p id="channelCount" role="status">No playlist loaded</p>
 <ul id="channelList"></ul>
 </section>
@@ -49,6 +54,21 @@
 <label for="sourceUrl">Stream or playlist URL</label>
 <div class="inputRow"><input id="sourceUrl" type="url" placeholder="https://…" required><button>Open URL</button></div>
 </form>
+<details>
+<summary>Xtream Codes login</summary>
+<form id="xtreamForm">
+<label for="xtreamServer">Server URL</label>
+<input id="xtreamServer" type="url" required>
+<label for="xtreamUser">Username</label>
+<input id="xtreamUser" required autocomplete="username">
+<label for="xtreamPassword">Password</label>
+<input id="xtreamPassword" type="password" required autocomplete="current-password">
+<label><input type="checkbox" id="xtreamLive" checked> Live TV</label>
+<label><input type="checkbox" id="xtreamVod" checked> Movies and series</label>
+<button>Connect</button>
+<p id="xtreamStatus" role="status" hidden></p>
+</form>
+</details>
 <label for="playlist">Import an M3U file</label>
 <input id="playlist" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl">
 <label for="guide">Import an XMLTV guide</label>
@@ -63,6 +83,15 @@
 </section>
 <section class="setup" aria-labelledby="onDemand">
 <h2 id="onDemand">On Demand</h2>
+<section id="xtreamLibrary" hidden aria-labelledby="xtreamHeading">
+<h3 id="xtreamHeading">Provider library</h3>
+<label for="xtreamKind">Show</label>
+<select id="xtreamKind"><option value="movie">Movies</option><option value="series">Series</option></select>
+<label for="xtreamSearch">Search provider titles</label>
+<input id="xtreamSearch" type="search">
+<p id="xtreamLibraryStatus" role="status"></p>
+<ul id="xtreamTitles"></ul>
+</section>
 <details>
 <summary>Add-ons</summary>
 <form id="addonForm">

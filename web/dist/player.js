@@ -4,10 +4,16 @@ const video = document.getElementById('video');
 const status = document.getElementById('status');
 const title = document.getElementById('now');
 const search = document.getElementById('search');
+const groupFilter = document.getElementById('channelGroup');
+const favorite = document.getElementById('favoriteChannel');
+let favorites = new Set();
+let groups = [];
+let filterMode = 'all';
 const list = document.getElementById('channelList');
 const count = document.getElementById('channelCount');
 const schedule = document.getElementById('schedule');
 const currentProgram = document.getElementById('currentProgram');
+const restartProgram = document.getElementById('restartProgram');
 const nextProgram = document.getElementById('nextProgram');
 const guideStatus = document.getElementById('guideStatus');
 const grid = document.getElementById('programmeGrid');
@@ -41,10 +47,12 @@ function parsePlaylist(content, base) {
     const line = raw.trim();
     if (line.startsWith('#EXTINF:')) {
       const divider = line.search(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+      const attributes = Object.fromEntries(Array.from(line.slice(0, divider < 0 ? undefined : divider).matchAll(/([\w-]+)="([^"]*)"/g), match => [match[1].toLowerCase(), match[2]]));
       pending = {
         name: (divider < 0 ? '' : line.slice(divider + 1).trim()) || 'Unnamed channel',
-        id: (line.match(/\btvg-id="([^"]*)"/i) || [])[1] || '',
-        group: (line.match(/\bgroup-title="([^"]*)"/i) || [])[1] || ''
+        id: attributes['tvg-id'] || '',
+        group: attributes['group-title'] || '',
+        catchup: Catchup.fromAttributes(attributes)
       };
     } else if (line && !line.startsWith('#')) {
       try {
@@ -61,7 +69,9 @@ function parsePlaylist(content, base) {
 
 function renderChannels() {
   const term = search.value.trim().toLowerCase();
-  const matches = channels.filter(channel => (channel.name + ' ' + channel.group).toLowerCase().includes(term));
+  const matches = channels.filter(channel =>
+    (filterMode === 'all' || (filterMode === 'favorites' ? favorites.has(channel.url.href) : channel.group === groups[Number(filterMode)])) &&
+    (channel.name + ' ' + channel.group).toLowerCase().includes(term));
   list.replaceChildren();
   count.textContent = matches.length + (matches.length === 1 ? ' channel' : ' channels') +
     (matches.length > 250 ? ' · Showing the first 250. Search to narrow the list.' : '');
@@ -85,6 +95,38 @@ function renderChannels() {
     list.append(row);
   }
 }
+
+function updateGroups() {
+  groups = Array.from(new Set(channels.map(channel => channel.group).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  filterMode = 'all';
+  groupFilter.replaceChildren(new Option('All channels', 'all'), new Option('Favorites', 'favorites'));
+  groups.forEach((group, index) => groupFilter.append(new Option(group, String(index))));
+  groupFilter.disabled = !channels.length;
+  groupFilter.value = filterMode;
+}
+
+groupFilter.addEventListener('change', () => {
+  filterMode = groupFilter.value;
+  renderChannels();
+});
+
+function updateFavorite() {
+  favorite.hidden = !selected;
+  const saved = !!selected && favorites.has(selected.url.href);
+  favorite.textContent = saved ? 'Remove from favorites' : 'Add to favorites';
+  favorite.setAttribute('aria-pressed', String(saved));
+}
+
+favorite.addEventListener('click', () => {
+  if (!selected) return;
+  const href = selected.url.href;
+  if (favorites.has(href)) favorites.delete(href);
+  else favorites.add(href);
+  updateFavorite();
+  renderChannels();
+});
+
+updateGroups();
 
 function tune(channel) {
   begin();
@@ -126,7 +168,13 @@ function drawGuide(matches) {
     const entries = programs.get(channel.id) || [];
     for (const entry of entries) {
       if (entry.end <= start || entry.start >= end || entry.end <= entry.start) continue;
-      const cell = document.createElement('span');
+      const replay = Catchup.url(channel, entry, Date.now());
+      const cell = document.createElement(replay ? 'button' : 'span');
+      if (replay) {
+        cell.type = 'button';
+        cell.setAttribute('aria-label', 'Replay ' + entry.name);
+        cell.addEventListener('click', () => playReplay(channel, entry, replay));
+      }
       cell.className = 'timelineProgram';
       const from = Math.max(0, Math.floor((entry.start - start) / slot)) + 2;
       const to = Math.min(36, Math.floor((entry.end - start) / slot)) + 2;
@@ -159,12 +207,17 @@ function begin() {
 function loadChannels(content, base) {
   const entries = parsePlaylist(content, base);
   if (!entries.length) throw new Error('No usable channel URLs were found in this playlist.');
+  useChannels(entries);
+}
+
+function useChannels(entries) {
   channels = entries;
   window.dispatchEvent(new Event('channelschanged'));
   selected = null;
   showSchedule();
   search.value = '';
   search.disabled = false;
+  updateGroups();
   renderChannels();
   status.textContent = 'Choose a channel to watch.';
 }
@@ -287,14 +340,31 @@ function parseGuide(content) {
   return byChannel;
 }
 
+function playReplay(channel, entry, url) {
+  begin();
+  selected = channel;
+  showSchedule();
+  play(url, entry.name, false);
+}
+
 function showSchedule() {
+  updateFavorite();
   const entries = selected && programs.get(selected.id);
   schedule.hidden = !entries;
+  restartProgram.hidden = true;
   if (!entries) return;
   const now = Date.now();
   const current = entries.find(entry => entry.start <= now && entry.end > now);
   const next = entries.find(entry => entry.start > now);
   currentProgram.textContent = current ? current.name : 'No current listing';
+  const replay = current && Catchup.url(selected, current, now);
+  if (replay) {
+    restartProgram.hidden = false;
+    restartProgram.onclick = () => {
+      const latest = Catchup.url(selected, current, Date.now());
+      if (latest) playReplay(selected, current, latest);
+    };
+  }
   nextProgram.textContent = next ? clock.format(next.start) + ' · ' + next.name : 'No upcoming listing';
 }
 
@@ -347,8 +417,10 @@ function importableSetup(data) {
             typeof channel.id !== 'string' || typeof channel.url !== 'string') {
           throw new Error('The Friend Code contains an invalid channel.');
         }
-        return { name: channel.name, group: channel.group, id: channel.id, url: mediaUrl(channel.url) };
+        return { ...channel, url: mediaUrl(channel.url), catchup: Catchup.validate(channel.catchup) };
       }),
+      favorites: new Set((data.liveTv.favorites || []).map(value => mediaUrl(value).href)),
+      xtream: data.liveTv.xtream ? XtreamSetup.validate(data.liveTv.xtream) : null,
       programs: new Map(data.liveTv.programs.map(([id, entries]) => {
         if (typeof id !== 'string' || !Array.isArray(entries) || entries.some(entry =>
           !Number.isFinite(entry.start) || !Number.isFinite(entry.end) || typeof entry.name !== 'string')) {
@@ -414,7 +486,10 @@ document.getElementById('createCode').addEventListener('click', () => {
   try {
     const selected = Array.from(document.querySelectorAll('#shareSections input:checked'), input => input.value);
     const setup = CatalogSetup.export();
-    if (channels.length || programs.size) setup.liveTv = { channels, programs: Array.from(programs) };
+    const xtream = XtreamSetup.export();
+    if (channels.length || programs.size || xtream) setup.liveTv = {
+      channels, programs: Array.from(programs), xtream, favorites: Array.from(favorites)
+    };
     if (torboxKey.value.trim()) setup.torbox = { apiKey: torboxKey.value.trim() };
     if (selected.some(section => !Object.hasOwn(setup, section))) {
       throw new Error('Add setup data for every selected category before creating a code.');
@@ -446,10 +521,13 @@ applyCode.addEventListener('click', () => {
     channels = pendingSetup.liveTv.channels;
     window.dispatchEvent(new Event('channelschanged'));
     programs = pendingSetup.liveTv.programs;
+    favorites = pendingSetup.liveTv.favorites;
+    XtreamSetup.apply(pendingSetup.liveTv.xtream);
     selected = null;
     showSchedule();
     search.value = '';
     search.disabled = !channels.length;
+    updateGroups();
     renderChannels();
   }
   if (pendingSetup.torbox) {
