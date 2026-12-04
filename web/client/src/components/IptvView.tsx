@@ -62,7 +62,7 @@ export function IptvView({ page, addons, collections, session, profileIndex, onI
     async function receive(event: MessageEvent) {
       if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;
       if (event.data?.type === "tiktaktv:route") {
-        if (event.data.page !== page && ["live", "sports", "multiview", "settings"].includes(event.data.page)) onNavigate(event.data.page);
+        if (event.data.page !== page && ["live", "sports", "multiview", "settings", "friend"].includes(event.data.page)) onNavigate(event.data.page);
         return;
       }
       if (event.data?.type === "tiktaktv:setup-changed") {

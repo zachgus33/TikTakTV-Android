@@ -44,7 +44,8 @@ class SharedSetupService @Inject constructor(
     private val livePrefs: LiveTvPreferences,
     private val addonSync: com.nuvio.tv.core.sync.AddonSyncService,
     private val collectionSync: com.nuvio.tv.core.sync.CollectionSyncService,
-    private val live: LiveTvRepository
+    private val live: LiveTvRepository,
+    private val authority: SharedSetupAuthority = SharedSetupAuthority()
 ) {
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
@@ -59,9 +60,11 @@ class SharedSetupService @Inject constructor(
                 if (ready) (account as? AuthState.FullAccount)?.let { SetupScope(it.userId, profile) } else null
             }.distinctUntilChanged().collectLatest { expected ->
                 if (expected == null) {
+                    authority.signedOut()
                     if (auth.currentUserId == null) status.value = "Sign in to sync Friend Code setup with your account."
                     return@collectLatest
                 }
+                authority.loading(expected.userId, expected.profileId)
                 while (currentCoroutineContext().isActive) {
                     runCatching { sync(expected) }.onFailure {
                         if (it is CancellationException) throw it
@@ -76,6 +79,11 @@ class SharedSetupService @Inject constructor(
     private fun current(): SetupScope {
         check(profiles.activeProfileReady.value) { "Wait for your profile to load." }
         return SetupScope(auth.currentUserId ?: error("Sign in first."), profiles.activeProfileId.value)
+    }
+    private suspend fun syncOwner(expected: SetupScope): String {
+        val owner=auth.getEffectiveUserId(fallbackToOwnIdOnFailure=false) ?: error("Account sync owner is unavailable.")
+        requireScope(expected)
+        return owner
     }
     private fun requireScope(expected: SetupScope) { check(current() == expected) { "Account or profile changed." } }
     private fun store(expected: SetupScope) = factory.get(expected.profileId, "tiktaktv_setup_state")
@@ -96,11 +104,13 @@ class SharedSetupService @Inject constructor(
     suspend fun syncNow() { sync(current()) }
     private suspend fun sync(expected: SetupScope) = lock.withLock {
         requireScope(expected)
+        if (!authority.matches(expected.userId, expected.profileId)) authority.loading(expected.userId, expected.profileId)
+        val owner=syncOwner(expected)
         var blob=pull(expected)
         val prefs=store(expected).data.first()
-        val pending=prefs[outboxKey]?.takeIf { prefs[outboxOwner] == expected.userId }
+        val pending=prefs[outboxKey]?.takeIf { prefs[outboxOwner] == owner }
         val document=if (pending != null) {
-            val (next,saved)=SharedSetupCodec.patch(blob,expected.userId,Json.parseToJsonElement(pending).jsonObject,UUID.randomUUID().toString())
+            val (next,saved)=SharedSetupCodec.patch(blob,owner,Json.parseToJsonElement(pending).jsonObject,UUID.randomUUID().toString())
             requireScope(expected)
             request("sync_push_profile_settings_blob",buildJsonObject {
                 put("p_profile_id",expected.profileId);put("p_platform",SharedSetupCodec.PLATFORM)
@@ -109,10 +119,12 @@ class SharedSetupService @Inject constructor(
             requireScope(expected)
             store(expected).edit { it.remove(outboxKey);it.remove(outboxOwner) }
             blob=next;saved
-        } else SharedSetupCodec.read(blob,expected.userId)
+        } else SharedSetupCodec.read(blob,owner)
+        authority.checked(expected.userId, expected.profileId,
+            (document?.get("setup") as? JsonObject)?.containsKey("liveTv") == true)
         if (document != null && prefs[documentKey] != document.toString()) {
             val prior=runCatching { prefs[documentKey]?.let { Json.parseToJsonElement(it).jsonObject } }.getOrNull()
-                ?.takeIf { it["ownerId"]?.jsonPrimitive?.content == expected.userId }?.get("setup") as? JsonObject
+                ?.takeIf { it["ownerId"]?.jsonPrimitive?.content == owner }?.get("setup") as? JsonObject
             val setup=document.getValue("setup").jsonObject
             val changed=JsonObject(setup.filter { (key,value) -> prior?.get(key) != value })
             validate(changed)
@@ -126,14 +138,19 @@ class SharedSetupService @Inject constructor(
 
     suspend fun importCode(code: String) {
         val expected=current()
+        val owner=syncOwner(expected)
         val patch=SharedSetupCodec.portable(SharedSetupCodec.decode(code))
         validate(patch)
         lock.withLock {
             requireScope(expected)
             val prefs=store(expected).data.first()
-            val previous=prefs[outboxKey]?.takeIf { prefs[outboxOwner] == expected.userId }
+            val previous=prefs[outboxKey]?.takeIf { prefs[outboxOwner] == owner }
                 ?.let { Json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
-            store(expected).edit { it[outboxKey]=JsonObject(previous+patch).toString();it[outboxOwner]=expected.userId }
+            store(expected).edit { it[outboxKey]=JsonObject(previous+patch).toString();it[outboxOwner]=owner }
+            if (patch.containsKey("liveTv")) {
+                if (!authority.matches(expected.userId, expected.profileId)) authority.loading(expected.userId, expected.profileId)
+                authority.checked(expected.userId, expected.profileId, true)
+            }
             apply(expected,patch)
         }
         try { sync(expected) } catch (error: CancellationException) { throw error }
@@ -196,7 +213,7 @@ class SharedSetupService @Inject constructor(
             }
             addons.setUserSetNames(rows.associate { entry ->
                 val row=entry.jsonObject
-                row.getValue("url").jsonPrimitive.content to (row["name"]?.jsonPrimitive?.contentOrNull
+                addonBase(row.getValue("url").jsonPrimitive.content) to (row["name"]?.jsonPrimitive?.contentOrNull
                     ?: (row["manifest"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull ?: "Add-on")
             })
         }
@@ -243,7 +260,7 @@ class SharedSetupService @Inject constructor(
                 val leagues=(sports["leagues"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet() +
                     com.nuvio.tv.livetv.sports.SportsCatalog.all.filter { it.sport.label in sportsNames }.map { it.id }
                 livePrefs.editSportsMine { raw -> com.nuvio.tv.livetv.sports.SportsFollows.fromJson(raw)
-                    .copy(teams=teams,leagues=leagues,setUp=true).toJson() }
+                    .copy(teams=teams,leagues=emptySet(),pins=leagues.toList(),setUp=true).toJson() }
             }
             // Native favorites use channel keys; portable favorites use stream
             // URLs, which survive a playlist being reconstructed on a new TV.
@@ -321,8 +338,9 @@ class SharedSetupService @Inject constructor(
 
     suspend fun createCode(selected: Set<String>): String {
         val expected=current()
+        val owner=syncOwner(expected)
         val previous=store(expected).data.first()[documentKey]?.let { runCatching {
-            Json.parseToJsonElement(it).jsonObject.takeIf { doc -> doc["ownerId"]?.jsonPrimitive?.content == expected.userId }
+            Json.parseToJsonElement(it).jsonObject.takeIf { doc -> doc["ownerId"]?.jsonPrimitive?.content == owner }
                 ?.get("setup")?.jsonObject
         }.getOrNull() } ?: JsonObject(emptyMap())
         val setup=buildJsonObject {
@@ -378,7 +396,7 @@ class SharedSetupService @Inject constructor(
                 put("sports",buildJsonObject {
                     put("sports",buildJsonArray {});put("channels",buildJsonObject {})
                     (previous["liveTv"] as? JsonObject)?.get("sports")?.let { it as? JsonObject }?.forEach { (key,value) -> put(key,value) }
-                    put("leagues",buildJsonArray { follows.leagues.forEach { add(JsonPrimitive(it)) } })
+                    put("leagues",buildJsonArray { (follows.leagues + follows.pins).forEach { add(JsonPrimitive(it)) } })
                     put("teams",buildJsonArray { follows.teams.forEach { team -> add(buildJsonObject {
                         put("id",team.teamId);put("leagueId",team.leagueId);put("name",team.name)
                         put("abbr",team.abbr);put("logo",team.logo.orEmpty())

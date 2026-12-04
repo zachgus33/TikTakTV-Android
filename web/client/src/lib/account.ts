@@ -1352,29 +1352,36 @@ export async function pullWatchedDelta(
 // Portable Friend Code setup is shared with Android TV, regardless of the
 // browser's desktop/mobile preference platform. Re-read before each category
 // patch; retain every unrelated setting in the TV row.
+async function sharedSetupOwner(expected: Session): Promise<string> {
+  const owner = expected.backend.url === deviceSession.backend.url ? expected.user.id : await rpc<unknown>("get_sync_owner", {});
+  if (activeSession !== expected || typeof owner !== "string" || !owner.trim()) throw new Error("Account sync owner is unavailable.");
+  return owner;
+}
 export async function loadSharedAccountSetup(profileIndex: number): Promise<SharedSetup | null> {
   const expected = activeSession;
   if (!expected) throw new Error("Sign in first.");
+  const owner = await sharedSetupOwner(expected);
   const rows = await rpc<Array<{settings_json: SettingsBlob | string}>>("sync_pull_profile_settings_blob", {
     p_profile_id: profileIndex, p_platform: "tv",
   });
   if (activeSession !== expected) throw new Error("Account changed while loading setup.");
   const raw = rows?.[0]?.settings_json;
   const blob = typeof raw === "string" ? JSON.parse(raw) : raw ?? emptySettingsBlob();
-  return sharedSetupFromBlob(blob, expected.user.id);
+  return sharedSetupFromBlob(blob, owner);
 }
 let sharedSetupQueue: Promise<unknown> = Promise.resolve();
 export function saveSharedAccountSetup(profileIndex: number, patch: PortableSetup): Promise<SharedSetup> {
   const expected = activeSession;
   const operation = sharedSetupQueue.catch(() => {}).then(async () => {
     if (!expected || activeSession !== expected) throw new Error("Account changed before setup could be saved.");
+    const owner = await sharedSetupOwner(expected);
     const rows = await rpc<Array<{settings_json: SettingsBlob | string}>>("sync_pull_profile_settings_blob", {
       p_profile_id: profileIndex, p_platform: "tv",
     });
     if (activeSession !== expected) throw new Error("Account changed before setup could be saved.");
     const raw = rows?.[0]?.settings_json;
     const blob = typeof raw === "string" ? JSON.parse(raw) : raw ?? emptySettingsBlob();
-    const document = mergeSharedSetup(sharedSetupFromBlob(blob, expected.user.id), expected.user.id, patch, crypto.randomUUID());
+    const document = mergeSharedSetup(sharedSetupFromBlob(blob, owner), owner, patch, crypto.randomUUID());
     await rpc("sync_push_profile_settings_blob", {p_profile_id:profileIndex,p_platform:"tv",p_settings_json:withSharedSetup(blob,document),p_origin_client_id:CLIENT_ID});
     if (activeSession !== expected) throw new Error("Account changed while saving setup.");
     return document;

@@ -10286,8 +10286,9 @@ body.is-locked {
 
 .setup-sync-status {
   display:flex; align-items:center; justify-content:space-between; gap:12px;
-  min-height:36px; padding:4px 12px; color:var(--muted); font-size:12px;
-  border-bottom:1px solid var(--border);
+  min-height:36px; padding:4px 12px; color:#aeb7c5; font-size:12px;
+  border-bottom:1px solid #252c37;
 }
-.setup-sync-status button { flex:none; padding:5px 10px; font-size:12px; }
+.setup-sync-status button { flex:none; min-height:32px; padding:5px 12px; font-size:12px; color:inherit; background:#20242c; border:1px solid #303640; border-radius:9px; cursor:pointer; }
+.setup-sync-status button:hover { background:#2b3440; }
 .iptv-content .iptv-frame { height:calc(100% - 45px); }

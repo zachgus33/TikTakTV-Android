@@ -47,7 +47,7 @@ npm run check --prefix web/client
 npm test --prefix web/client
 npm run build --prefix web/client
 npm exec --prefix web/client -- playwright install chromium firefox
-# With the local server running on port 8000:
+# With the local server running on port 8000 and TIKTAKTV_ALLOW_PRIVATE_MEDIA=1 for its local provider fixture:
 npm run verify:setup --prefix web/client
 ```
 

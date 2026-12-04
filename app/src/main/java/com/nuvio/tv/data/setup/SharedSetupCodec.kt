@@ -24,7 +24,7 @@ object SharedSetupCodec {
             (live["nativeSettings"] as? JsonObject)?.let { settings ->
                 fields["nativeSettings"] = JsonObject(settings.filterKeys { key ->
                     key !in setOf("vpn_profiles_v1","device_settings_v1") &&
-                        listOf("usenet_","tv_setting_v1_","mobile_setting_v1_","seek_thumbs_","subtitle_sync_").none { key.startsWith(it) }
+                        (key.startsWith("tv_setting_v1_multiview_") || listOf("usenet_","tv_setting_v1_","mobile_setting_v1_","seek_thumbs_","subtitle_sync_").none { key.startsWith(it) })
                 })
             }
             JsonObject(input + ("liveTv" to JsonObject(fields)))

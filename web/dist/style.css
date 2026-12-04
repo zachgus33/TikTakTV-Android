@@ -182,3 +182,6 @@ dialog::backdrop{background:#000b}
  .sportsFilters input{font-size:.8rem;min-height:40px;padding:8px}
  #sportsStatus{font-size:.8rem;margin:8px 0}.sportsEventsList{margin-top:12px;gap:18px}
 }
+
+.friend-mode .settingsScreen > .sources, .friend-mode #friendSetup { display:none; }
+.friend-mode .settingsScreen > .setup { max-width:800px; }

@@ -26,7 +26,7 @@ export function portableSetup(input: unknown): PortableSetup {
     if (live.nativeSettings && typeof live.nativeSettings === 'object') {
       live.nativeSettings = Object.fromEntries(Object.entries(live.nativeSettings).filter(([key]) =>
         !['vpn_profiles_v1','device_settings_v1'].includes(key) &&
-        !['usenet_','tv_setting_v1_','mobile_setting_v1_','seek_thumbs_','subtitle_sync_'].some(prefix=>key.startsWith(prefix))));
+        (key.startsWith('tv_setting_v1_multiview_') || !['usenet_','tv_setting_v1_','mobile_setting_v1_','seek_thumbs_','subtitle_sync_'].some(prefix=>key.startsWith(prefix)))));
     }
   }
   if (new TextEncoder().encode(JSON.stringify(result)).byteLength > 8 * 1024 * 1024) throw new Error('Shared setup exceeds the size limit.');

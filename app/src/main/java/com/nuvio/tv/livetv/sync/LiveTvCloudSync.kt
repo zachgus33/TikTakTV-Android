@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -87,7 +89,8 @@ class LiveTvCloudSync @Inject constructor(
     private val drive: LiveTvDriveSync,
     private val authManager: AuthManager,
     private val auth: Auth,
-    private val serverConfiguration: ServerConfiguration
+    private val serverConfiguration: ServerConfiguration,
+    private val setupAuthority: com.nuvio.tv.data.setup.SharedSetupAuthority? = null
 ) {
     private fun text(@StringRes id: Int, vararg args: Any): String = context.withAppLocale().getString(id, *args)
 
@@ -131,7 +134,20 @@ class LiveTvCloudSync @Inject constructor(
         started = true
         drive.importListener = { scope.launch { runImport() } }
         // A QR sign-in, or a TV that was already signed in when the app opened: both arrive here.
-        scope.launch { authManager.authState.collect { onAuthState(it) } }
+        scope.launch {
+            val authority = setupAuthority
+            if (authority == null) authManager.authState.collect { onAuthState(it) }
+            else combine(authManager.authState, authority.state) { account, _ -> account }.collectLatest { account ->
+                if (account is AuthState.FullAccount && !authority.allowsLegacy(account.userId)) {
+                    userId = account.userId
+                    _state.value = _state.value.copy(available = false, signedIn = true, email = account.email,
+                        enabled = false, prompt = null, busy = false, message = null)
+                } else {
+                    _state.value = _state.value.copy(available = available)
+                    onAuthState(account)
+                }
+            }
+        }
         // Portable setup or native VPN backup changed. Per-TV history/status never gets here.
         scope.launch {
             prefs.changes.drop(1).debounce(8_000).collect {
@@ -175,6 +191,7 @@ class LiveTvCloudSync @Inject constructor(
 
     fun syncNow() {
         val uid = userId ?: return
+        if (setupAuthority?.allowsLegacy(uid) == false) return
         scope.launch {
             mutex.withLock {
                 if (tokenFor(uid) == null) return@withLock
@@ -186,6 +203,7 @@ class LiveTvCloudSync @Inject constructor(
     /** "Turn On" in settings: the same as accepting the question. */
     fun turnOn() {
         val uid = userId ?: return
+        if (setupAuthority?.allowsLegacy(uid) == false) return
         scope.launch {
             mutex.withLock {
                 if (tokenFor(uid) == null) return@withLock
@@ -402,7 +420,7 @@ class LiveTvCloudSync @Inject constructor(
 
     private fun isEnabled(uid: String) = store.getBoolean(KEY_ENABLED + uid, false)
 
-    private fun isOn(): Boolean = userId?.let { isEnabled(it) } == true
+    private fun isOn(): Boolean = userId?.let { isEnabled(it) && setupAuthority?.allowsLegacy(it) != false } == true
 
     private fun setEnabled(uid: String, on: Boolean) {
         if (tokenFor(uid) == null) return
@@ -589,6 +607,7 @@ class LiveTvCloudSync @Inject constructor(
 
     /** Writes a saved setup into this TV, without it being saved straight back. */
     private suspend fun apply(uid: String, data: JSONObject) {
+        if (setupAuthority?.allowsLegacy(uid) == false) return
         requireAccount(uid)
         applying = true
         try {

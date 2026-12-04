@@ -28,7 +28,7 @@ import org.junit.Test
 class SharedSetupServiceTest {
     private val torbox=Json.parseToJsonElement("""{"torbox":{"apiKey":"full-web-key","nativePreferences":{"stream_max_results":{"type":"int","value":12}}}}""").jsonObject
 
-    @Test fun signInAutomaticallyLoadsWebSetupWithoutEnteringAnyCode() = runBlocking {
+    @Test(timeout = 30_000) fun signInAutomaticallyLoadsWebSetupWithoutEnteringAnyCode() = runBlocking {
         val h=Harness()
         try {
             h.remote=SharedSetupCodec.patch(h.remote,"alice",torbox,"web").first
@@ -40,7 +40,7 @@ class SharedSetupServiceTest {
         } finally { h.service.close() }
     }
 
-    @Test fun signInWaitsForTheSavedActiveProfileBeforeDownloadingSetup() = runBlocking {
+    @Test(timeout = 30_000) fun signInWaitsForTheSavedActiveProfileBeforeDownloadingSetup() = runBlocking {
         val h=Harness()
         try {
             h.ready.value=false
@@ -54,7 +54,19 @@ class SharedSetupServiceTest {
         } finally { h.service.close() }
     }
 
-    @Test fun tvImportWritesACompleteWebReadableSetupAndKeepsOtherSettings() = runBlocking {
+    @Test(timeout = 30_000) fun linkedTvSessionReadsTheAccountOwnersSetup() = runBlocking {
+        val h=Harness()
+        try {
+            every {h.auth.currentUserId} returns "linked-tv-session"
+            h.remote=SharedSetupCodec.patch(h.remote,"alice",torbox,"web").first
+            h.account.value=AuthState.FullAccount("linked-tv-session","tv@example.test")
+            withTimeout(5_000) { h.service.status.first { it=="Friend Code setup is synced with your account." } }
+            coVerify { h.debrid.setTorboxApiKey("full-web-key") }
+            assertEquals("alice",SharedSetupCodec.read(h.remote,"alice")!!["ownerId"]!!.jsonPrimitive.content)
+        } finally { h.service.close() }
+    }
+
+    @Test(timeout = 30_000) fun tvImportWritesACompleteWebReadableSetupAndKeepsOtherSettings() = runBlocking {
         val h=Harness()
         try {
             h.service.importCode(SharedSetupCodec.encode(torbox,setOf("torbox")))
@@ -65,7 +77,7 @@ class SharedSetupServiceTest {
         } finally { h.service.close() }
     }
 
-    @Test fun failedUploadSurvivesRestartAndRetriesWithoutCodeReentry() = runBlocking {
+    @Test(timeout = 30_000) fun failedUploadSurvivesRestartAndRetriesWithoutCodeReentry() = runBlocking {
         val h=Harness()
         try {
             h.offline=true
@@ -77,13 +89,19 @@ class SharedSetupServiceTest {
         } finally { h.service.close() }
     }
 
-    @Test fun profileChangeDuringNetworkWaitDropsOldSetupBeforeApplyingIt() = runBlocking {
+    @Test(timeout = 30_000) fun profileChangeDuringNetworkWaitDropsOldSetupBeforeApplyingIt() = runBlocking {
         val h=Harness()
         try {
             h.remote=SharedSetupCodec.patch(h.remote,"alice",torbox,"web").first
             h.holdPull=true
             val result=async { runCatching { h.service.syncNow() } }
-            h.pullStarted.await();h.active.value=2;h.allowPull.complete(Unit)
+            withTimeout(5_000) {
+                while (!h.pullStarted.isCompleted) {
+                    if (result.isCompleted) result.await().getOrThrow()
+                    delay(10)
+                }
+            }
+            h.active.value=2;h.allowPull.complete(Unit)
             assertTrue(result.await().isFailure)
             coVerify(exactly=0) { h.debrid.setTorboxApiKey(any()) }
         } finally { h.service.close() }
@@ -115,6 +133,7 @@ class SharedSetupServiceTest {
             every {auth.authState} returns account
             every {auth.currentUserId} returns "alice"
             coEvery {auth.refreshSessionIfJwtExpired(any())} returns false
+            coEvery {auth.getEffectiveUserId(fallbackToOwnIdOnFailure=false)} returns "alice"
             every {profiles.activeProfileId} returns active
             every {profiles.activeProfileReady} returns ready
             every {profiles.activeProfile} answers {UserProfile(active.value,"Main","#000000")}

@@ -10,7 +10,10 @@
   function route(event) {
     const hash = location.hash.slice(1);
     const screen = ({ channels: 'live', guideGrid: 'live', sources: 'settings',
-      onDemand: 'demand', friendSetup: 'settings' })[hash] || hash;
+      onDemand: 'demand', friend: 'settings', friendSetup: 'settings' })[hash] || hash;
+    const friend = hash === 'friend' || hash === 'friendSetup';
+    document.documentElement.classList.toggle('friend-mode', friend);
+    document.querySelector('[data-screen="settings"] > h1').textContent = friend ? 'Friend Codes' : 'Settings';
     const current = panels.some(panel => panel.dataset.screen === screen) ? screen : 'live';
     for (const panel of panels) panel.hidden = panel.dataset.screen !== current;
     for (const link of links) {
@@ -18,7 +21,7 @@
       else link.removeAttribute('aria-current');
     }
     if (hash !== 'main') window.scrollTo(0, 0);
-    if (event && parent !== window) parent.postMessage({ type: 'tiktaktv:route', page: current }, location.origin);
+    if (event && parent !== window) parent.postMessage({ type: 'tiktaktv:route', page: friend ? 'friend' : current }, location.origin);
   }
 
   function updateClock() {
