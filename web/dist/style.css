@@ -53,3 +53,9 @@ button:disabled{opacity:.45;cursor:default}
 #catalogItems select{width:100%;font:inherit;background:#101317;color:inherit;padding:.5rem;border:1px solid var(--line)}
 #installedAddons{margin-block:.5rem}
 #installedAddons button{width:auto;min-height:2rem}
+#multiviewPanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+#multiviewPanes:has(article:only-child){grid-template-columns:minmax(0,1fr)}
+#multiviewPanes select{min-width:0;flex:1;font:inherit;color:inherit;background:#101317;border:1px solid var(--line);border-radius:.45rem}
+#multiviewPanes video{margin-top:.5rem}
+#multiviewPanes p:empty{display:none}
+@media(max-width:760px){#multiviewPanes{grid-template-columns:minmax(0,1fr)}}

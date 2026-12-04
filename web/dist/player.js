@@ -160,6 +160,7 @@ function loadChannels(content, base) {
   const entries = parsePlaylist(content, base);
   if (!entries.length) throw new Error('No usable channel URLs were found in this playlist.');
   channels = entries;
+  window.dispatchEvent(new Event('channelschanged'));
   selected = null;
   showSchedule();
   search.value = '';
@@ -412,6 +413,7 @@ applyCode.addEventListener('click', () => {
   if (!pendingSetup) return;
   if (pendingSetup.liveTv) {
     channels = pendingSetup.liveTv.channels;
+    window.dispatchEvent(new Event('channelschanged'));
     programs = pendingSetup.liveTv.programs;
     selected = null;
     showSchedule();

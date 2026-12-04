@@ -11,11 +11,13 @@
 <script defer src="friend-code.js"></script>
 <script defer src="player.js"></script>
 <script defer src="catalog.js"></script>
+<script defer src="multiview.js"></script>
 </head>
 <body>
 <header><a href="./" class="brand"><span aria-hidden="true">▶</span> TikTakTV</a><nav aria-label="TikTakTV">
 <a href="#channels">Live TV</a>
 <a href="#guideGrid">TV guide</a>
+<a href="#multiview">Multiview</a>
 <a href="#onDemand">On Demand</a>
 <a href="#friendSetup">Friend Code</a>
 </nav></header>
@@ -52,6 +54,12 @@
 <label for="guide">Import an XMLTV guide</label>
 <input id="guide" type="file" accept=".xml,.xmltv,application/xml,text/xml">
 <p id="guideStatus" role="status" hidden></p>
+</section>
+<section class="setup" aria-labelledby="multiview">
+<div class="sectionBar"><h2 id="multiview">Multiview</h2>
+<button id="addPane" type="button" disabled>Add screen</button></div>
+<p id="multiviewStatus">Load a playlist to watch up to four channels together.</p>
+<div id="multiviewPanes"></div>
 </section>
 <section class="setup" aria-labelledby="onDemand">
 <h2 id="onDemand">On Demand</h2>
