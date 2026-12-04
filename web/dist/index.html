@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101317">
+<meta name="referrer" content="no-referrer">
+<title>TikTakTV</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="hls.min.js"></script>
+<script defer src="player.js"></script>
+</head>
+<body>
+<header><a href="./" class="brand"><span aria-hidden="true">▶</span> TikTakTV</a><a href="https://github.com/zachgus33/TikTakTV-Android">Android TV</a></header>
+<main>
+<section class="watch" aria-labelledby="now">
+<h1 id="now">Watch live TV</h1>
+<video id="video" controls playsinline preload="none" aria-label="Stream player"></video>
+<p id="status" role="status">Open a stream or import an M3U playlist to start watching.</p>
+</section>
+<section class="channels" aria-labelledby="channels">
+<h2 id="channels">Channels</h2>
+<label for="search">Search channels</label>
+<input id="search" type="search" placeholder="Channel name or group" disabled>
+<p id="channelCount" role="status">No playlist loaded</p>
+<ul id="channelList"></ul>
+</section>
+<section class="sources" aria-labelledby="sources">
+<h2 id="sources">Add a source</h2>
+<form id="sourceForm">
+<label for="sourceUrl">Stream or playlist URL</label>
+<div class="inputRow"><input id="sourceUrl" type="url" placeholder="https://…" required><button>Open URL</button></div>
+</form>
+<label for="playlist">Import an M3U file</label>
+<input id="playlist" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl">
+</section>
+</main>
+</body>
+</html>
