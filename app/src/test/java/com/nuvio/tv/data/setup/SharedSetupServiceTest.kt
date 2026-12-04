@@ -40,6 +40,20 @@ class SharedSetupServiceTest {
         } finally { h.service.close() }
     }
 
+    @Test fun signInWaitsForTheSavedActiveProfileBeforeDownloadingSetup() = runBlocking {
+        val h=Harness()
+        try {
+            h.ready.value=false
+            h.remote=SharedSetupCodec.patch(h.remote,"alice",torbox,"web").first
+            h.account.value=AuthState.FullAccount("alice","alice@example.test")
+            delay(100)
+            coVerify(exactly=0) { h.postgrest.rpc(any(),any<JsonObject>()) }
+            h.ready.value=true
+            withTimeout(5_000) { h.service.status.first { it=="Friend Code setup is synced with your account." } }
+            coVerify { h.debrid.setTorboxApiKey("full-web-key") }
+        } finally { h.service.close() }
+    }
+
     @Test fun tvImportWritesACompleteWebReadableSetupAndKeepsOtherSettings() = runBlocking {
         val h=Harness()
         try {
@@ -78,6 +92,7 @@ class SharedSetupServiceTest {
     private class Harness {
         val account=MutableStateFlow<AuthState>(AuthState.SignedOut)
         val active=MutableStateFlow(1)
+        val ready=MutableStateFlow(true)
         private val stores=mutableMapOf<Pair<Int,String>,TestPreferencesStore>()
         val factory=mockk<ProfileDataStoreFactory>()
         val auth=mockk<AuthManager>(relaxed=true)
@@ -101,6 +116,7 @@ class SharedSetupServiceTest {
             every {auth.currentUserId} returns "alice"
             coEvery {auth.refreshSessionIfJwtExpired(any())} returns false
             every {profiles.activeProfileId} returns active
+            every {profiles.activeProfileReady} returns ready
             every {profiles.activeProfile} answers {UserProfile(active.value,"Main","#000000")}
             every {identity.currentClientId()} returns "tiktaktv-setup-test-client"
             every {postgrest.serializer} returns KotlinXSerializer()

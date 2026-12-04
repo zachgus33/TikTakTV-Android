@@ -55,8 +55,8 @@ class SharedSetupService @Inject constructor(
 
     init {
         worker.launch {
-            combine(auth.authState, profiles.activeProfileId) { account, profile ->
-                (account as? AuthState.FullAccount)?.let { SetupScope(it.userId, profile) }
+            combine(auth.authState, profiles.activeProfileId, profiles.activeProfileReady) { account, profile, ready ->
+                if (ready) (account as? AuthState.FullAccount)?.let { SetupScope(it.userId, profile) } else null
             }.distinctUntilChanged().collectLatest { expected ->
                 if (expected == null) {
                     if (auth.currentUserId == null) status.value = "Sign in to sync Friend Code setup with your account."
@@ -73,7 +73,10 @@ class SharedSetupService @Inject constructor(
         }
     }
 
-    private fun current(): SetupScope = SetupScope(auth.currentUserId ?: error("Sign in first."), profiles.activeProfileId.value)
+    private fun current(): SetupScope {
+        check(profiles.activeProfileReady.value) { "Wait for your profile to load." }
+        return SetupScope(auth.currentUserId ?: error("Sign in first."), profiles.activeProfileId.value)
+    }
     private fun requireScope(expected: SetupScope) { check(current() == expected) { "Account or profile changed." } }
     private fun store(expected: SetupScope) = factory.get(expected.profileId, "tiktaktv_setup_state")
 

@@ -20,6 +20,14 @@ else if(path.includes('/rest/v1/addons'))value=s.addons;
 else if(path.includes('delta_cursor'))value=null;
 else if(path.includes('_delta'))return r.fulfill({status:404,json:{message:'No deltas in fixture'}});
 await r.fulfill({json:value});});
+await c.route('https://provider.fixture.invalid/**',r=>{
+const action=new URL(r.request().url()).searchParams.get('action');
+return r.fulfill({json:action==='get_live_categories'?[{category_id:'sports',category_name:'Sports'}]:[{stream_id:123,name:'Provider Sports',epg_channel_id:'provider.sports',category_id:'sports'}]});
+});
+if(owner==='bob')await c.addInitScript(()=>{
+ const request=indexedDB.open('tiktaktv',1);request.onupgradeneeded=()=>request.result.createObjectStore('setup');
+ request.onsuccess=()=>{const tx=request.result.transaction('setup','readwrite');tx.objectStore('setup').put({torbox:{apiKey:'another-accounts-private-key'}},'current');tx.oncomplete=()=>request.result.close();};
+});
 await c.route('https://addon.fixture.invalid/**',r=>r.fulfill({json:manifest}));
 return c;}
 async function login(c){const p=await c.newPage();p.on('pageerror',e=>console.error('PAGEERROR',e.stack));await p.goto(base);
@@ -40,8 +48,12 @@ await importCode(p,setup);await p.waitForFunction(()=>document.querySelector('.s
 const q=await login(b);await q.frameLocator('iframe').locator('#torboxKey').waitFor({state:'attached'});assert.equal(await q.frameLocator('iframe').locator('#torboxKey').inputValue(),'shared-api-key');assert.ok(await q.frames()[1].evaluate(()=>exportSetup().liveTv.channels.some(c=>c.name==='Sports One')));
 const z=await login(other);assert.equal(await z.frameLocator('iframe').locator('#torboxKey').inputValue(),'');
 nativeWrite('alice',{torbox:{apiKey:'from-tv-key',nativePreferences:{stream_max_results:{type:'int',value:20}}}});await p.getByRole('button',{name:'Sync now',exact:true}).click();await p.frameLocator('iframe').locator('#torboxKey').waitFor({state:'attached'});await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.document.getElementById('torboxKey').value==='from-tv-key');
+nativeWrite('alice',{liveTv:{channels:[],hydrateFromSources:true,xtream:{server:'https://provider.fixture.invalid',user:'private-user',password:'private-pass',live:true,vod:false},guideUrl:'',favorites:[],calendar:[]}});
+await p.getByRole('button',{name:'Sync now',exact:true}).click();
+await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.exportSetup().liveTv?.channels.some(row=>row.name==='Provider Sports'));
+assert.equal(doc('alice').setup.liveTv.channels.length,0);
 failWrites=true;await importCode(p,{torbox:{apiKey:'offline-key'}});await p.getByText('Account sync unavailable.',{exact:false}).waitFor();await p.reload();await p.locator('#boot-splash').waitFor({state:'hidden'});await p.locator(p.viewportSize().width<760?'.bottom-nav':'.rail').getByRole('button',{name:'Friend Code',exact:true}).click();await p.getByText('Account sync unavailable.',{exact:false}).waitFor();failWrites=false;await p.getByRole('button',{name:'Sync now',exact:true}).click();await p.getByText('Setup synced with your account.',{exact:false}).waitFor();assert.equal(doc('alice').setup.torbox.apiKey,'offline-key');
 const phone=await context(chrome,'alice',devices['Pixel 7']);const mobile=await login(phone);assert.equal(await mobile.frameLocator('iframe').locator('#torboxKey').inputValue(),'offline-key');assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await mobile.screenshot({path:path.join(artifacts,'shared-account-phone.png')});await phone.close();
-await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});console.log('PASS Chromium -> independent Firefox account restore; native-format -> web restore; account isolation; mobile restore; retained TV settings; failed save persists across reload and retries.');
+await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});console.log('PASS Chromium -> independent Firefox account restore; native-format -> web restore; account isolation; mobile restore; provider-channel rebuild; retained TV settings; failed save persists across reload and retries.');
 await a.close();await b.close();await other.close();
 }finally{await chrome.close();await fox.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -611,6 +611,7 @@ function applySetup(setup) {
           entries = parsePlaylist(await response.text(),response.url || setup.liveTv.playlistUrl);
         }
         if (hydration !== setupHydration) return;
+        if (!entries.length) throw new Error('No saved channels available.');
         useChannels(entries,true);
         refreshGuideInBackground();
       } catch { if (hydration === setupHydration) status.textContent = 'Could not load saved channels. Check your provider connection and retry.'; }
