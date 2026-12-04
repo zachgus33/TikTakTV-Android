@@ -20,7 +20,7 @@ AniList uses the existing website registration at `https://www.tiktaktv.me/anili
 
 The registered production callback cannot automatically complete sign-in on a local origin. If `ANILIST_PIN_CLIENT_ID` is configured with an existing AniList auth-pin registration, the connection form offers **Get an AniList access token** for local builds. Approve on AniList, paste the token, then verify it. `ANILIST_CLIENT_ID` is the web registration; `ANILIST_TV_CLIENT_ID` identifies the separate TV registration. Do not interchange them.
 
-`/anilist-tv-callback.html` is served separately and prepares the existing `tiktaktv://anilist/auth` app link. It never sends TV tokens into a web profile. This callback page does not implement the native app's AniList connection or register that URI scheme in the Android fork; that native flow remains to be implemented. WeTrakr registration is deferred to the owner.
+`/anilist-tv-callback.html` is served separately and prepares the existing `tiktaktv://anilist/auth` app link. It never sends TV tokens into a web profile. The Android fork now handles this URI and verifies the account against the pending TV sign-in. Its local phone/PIN option works without deploying the new website callback. See the root README for native setup. WeTrakr registration is deferred to the owner.
 
 The six tracking cards provide connection verification, explicit list/history/resume import and optional playback reporting. Imports merge with local data and preserve newer local progress. AniList playback updates currently require an exact AniList content ID; this is not complete Android tracking feature parity. Native-only VPN, DVR and download behavior is not provided by this web build.
 

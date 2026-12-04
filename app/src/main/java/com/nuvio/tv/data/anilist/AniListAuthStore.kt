@@ -4,7 +4,7 @@ import com.nuvio.tv.core.profile.ProfileScopedCredentialStore
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.util.Base64
+import okio.ByteString.Companion.decodeBase64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
@@ -72,7 +72,8 @@ class AniListAuthStore(private val persistence: AniListAuthPersistence, private 
         commit(stored.copy(pendingState = null, pendingExpiresAt = 0, pendingUrl = null))
         scope to token
     }
-    fun cancel() = synchronized(lock) {
+    fun cancel(expected: AniListScope? = null) = synchronized(lock) {
+        if (expected != null && scope != expected) return@synchronized
         commit(stored.copy(pendingState = null, pendingExpiresAt = 0, pendingUrl = null))
     }
     fun connect(expected: AniListScope, token: String, userId: Int, username: String, expiresAt: Long): Boolean = synchronized(lock) {
@@ -88,9 +89,9 @@ class AniListAuthStore(private val persistence: AniListAuthPersistence, private 
     override fun clearAllProfiles() = synchronized(lock) {
         persistence.clear();scope = scope.copy(generation = scope.generation + 1);stored = StoredAccount();publish()
     }
-    private fun load(profileId: Int) = persistence.read(profileId)?.let {
-        runCatching { json.decodeFromString<StoredAccount>(it) }.getOrNull()
-    } ?: StoredAccount()
+    private fun load(profileId: Int) = runCatching {
+        persistence.read(profileId)?.let { json.decodeFromString<StoredAccount>(it) }
+    }.getOrNull() ?: StoredAccount()
     private fun commit(value: StoredAccount) {
         persistence.write(scope.profileId, json.encodeToString(value))
         stored = value;scope = scope.copy(generation = scope.generation + 1);publish()
@@ -105,7 +106,7 @@ fun aniListTokenExpiry(token: String): Long? = runCatching {
     require(token.length in 16..16384 && !token.any(Char::isWhitespace))
     val pieces = token.split('.')
     require(pieces.size == 3)
-    val payload = Base64.getUrlDecoder().decode(pieces[1]).toString(Charsets.UTF_8)
+    val payload = pieces[1].decodeBase64()?.utf8() ?: return null
     val seconds = Json.parseToJsonElement(payload).jsonObject["exp"]?.jsonPrimitive?.longOrNull ?: return null
     seconds.takeIf { it in 1..(Long.MAX_VALUE / 1000) }?.times(1000)
 }.getOrNull()

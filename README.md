@@ -8,6 +8,10 @@ TikTakTV is a GPLv3 fork of [NuvioPlusIPTV](https://github.com/homelessbrian/Nuv
 
 Friend Code includes complete setup records for each checked category. Categories start unchecked. A code containing TorBox includes the API key, and an add-on configuration or playlist URL may carry credentials. Codes are readable by anyone who receives them. Channels, guide listings and setup are saved on the current browser by default. You can disable this in Live TV settings. Cached listings appear on startup while older remote guides refresh in the background.
 
+The TV app's AniList connection is available under Settings → Tracking and Settings → Integrations → AniList. **Connect from phone** displays a local network QR page: approve TikTakTV on AniList, copy its token, then paste it into that phone page. Keep the TV setup screen open. Browser sign-in uses `https://www.tiktaktv.me/anilist-tv-callback.html` and the `tiktaktv://anilist/auth` return link. Accounts are verified before saving and stored with Android Keystore encryption per profile. Reporting updates completed anime episodes using exact AniList/MyAnimeList IDs or verified episode mappings; it preserves higher existing progress and completed lists. This is completed-episode reporting, not a full AniList library or resume-source implementation.
+
+Android preview builds read the public app registrations from repository variables `TRAKT_CLIENT_ID`, `SIMKL_CLIENT_ID`, `ANILIST_TV_CLIENT_ID`, and `ANILIST_PIN_CLIENT_ID`. Local builds can supply the same names in `dev.properties`. Trakt device sign-in does not require a bundled client secret. A physical Android/Fire TV device is still required to validate remote navigation and sign-in on that device.
+
 ## Upstream reference
 
 The upstream feature and setup reference follows. Its download, account, and support links refer to NuvioPlusIPTV.

@@ -45,6 +45,9 @@ class AniListAuthStoreTest {
         val store = AniListAuthStore(persistence) { 1000 }
         val scope = store.scope()
         store.selectProfile(2)
+        val selectedScope = store.scope()
+        store.cancel(scope)
+        assertTrue(store.isCurrent(selectedScope))
         assertFalse(store.connect(scope, token, 42, "Wrong", 3600000))
         assertTrue(store.connect(store.scope(), token, 52, "Second", 3600000))
         store.selectProfile(1);assertNull(store.authorization())
