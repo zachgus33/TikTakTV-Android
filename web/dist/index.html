@@ -17,6 +17,10 @@
 <h1 id="now">Watch live TV</h1>
 <video id="video" controls playsinline preload="none" aria-label="Stream player"></video>
 <p id="status" role="status">Open a stream or import an M3U playlist to start watching.</p>
+<dl id="schedule" hidden>
+<dt>Now</dt><dd id="currentProgram"></dd>
+<dt>Next</dt><dd id="nextProgram"></dd>
+</dl>
 </section>
 <section class="channels" aria-labelledby="channels">
 <h2 id="channels">Channels</h2>
@@ -33,6 +37,9 @@
 </form>
 <label for="playlist">Import an M3U file</label>
 <input id="playlist" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl">
+<label for="guide">Import an XMLTV guide</label>
+<input id="guide" type="file" accept=".xml,.xmltv,application/xml,text/xml">
+<p id="guideStatus" role="status" hidden></p>
 </section>
 </main>
 </body>

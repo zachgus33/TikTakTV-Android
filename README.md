@@ -3,7 +3,7 @@
 TikTakTV is a GPLv3 fork of [NuvioPlusIPTV](https://github.com/homelessbrian/NuvioPlusIPTV), based on [NuvioTV](https://github.com/NuvioMedia/NuvioTV).
 
 - **TV app** for Android TV, Google TV, Android boxes, and compatible Fire OS devices running Android API 24 or higher. Find preview build artifacts in [GitHub Actions](https://github.com/zachgus33/TikTakTV-Android/actions/workflows/tiktaktv-android.yml).
-- **Browser player** at [tiktaktv.me](https://tiktaktv.me). It imports M3U playlists and plays browser-compatible HTTPS streams. A provider must allow cross-origin access for remote playlist loading and JavaScript HLS playback. Local playlist import is available when the browser cannot fetch the remote list.
+- **Browser player** at [tiktaktv.me](https://tiktaktv.me). It imports M3U playlists and XMLTV guides and plays browser-compatible HTTPS streams. A provider must allow cross-origin access for remote playlist loading and JavaScript HLS playback. Local playlist import is available when the browser cannot fetch the remote list.
 - **Local web development** from the repository root with `python -m http.server 8000 --directory web/dist`.
 
 ## Upstream reference
