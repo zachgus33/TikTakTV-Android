@@ -117,6 +117,7 @@ private enum class IntegrationSettingsSection {
     Usenet,
     Tmdb,
     MdbList,
+    AniList,
     AnimeSkip
 }
 
@@ -1167,6 +1168,7 @@ private fun IntegrationSettingsContent(
     BackHandler(enabled = selectedSection != IntegrationSettingsSection.Hub) {
         onSelectSection(IntegrationSettingsSection.Hub)
     }
+    val aniListFocusRequester = remember { FocusRequester() }
     val hubEntryFocusRequester = when (hubReturnSection) {
         IntegrationSettingsSection.Hub ->
             initialFocusRequester ?: hubFocusRequester
@@ -1174,6 +1176,7 @@ private fun IntegrationSettingsContent(
         IntegrationSettingsSection.Usenet -> usenetFocusRequester
         IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
         IntegrationSettingsSection.MdbList -> mdbListFocusRequester
+        IntegrationSettingsSection.AniList -> aniListFocusRequester
         IntegrationSettingsSection.AnimeSkip -> animeSkipFocusRequester
     }
     val hubEntryTargetSection = hubReturnSection.takeIf {
@@ -1188,6 +1191,7 @@ private fun IntegrationSettingsContent(
             IntegrationSettingsSection.Usenet -> usenetFocusRequester
             IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
             IntegrationSettingsSection.MdbList -> mdbListFocusRequester
+            IntegrationSettingsSection.AniList -> aniListFocusRequester
             IntegrationSettingsSection.AnimeSkip -> animeSkipFocusRequester
         }
         runCatching { requester.requestFocus() }
@@ -1267,6 +1271,17 @@ private fun IntegrationSettingsContent(
                                     }
                                 )
                             }
+                            item(key = "integration_hub_anilist") {
+                                SettingsActionRow(
+                                    title = stringResource(R.string.anilist_name),
+                                    subtitle = stringResource(R.string.anilist_description),
+                                    leadingIcon = Icons.Default.Sync,
+                                    onClick = { onSelectSection(IntegrationSettingsSection.AniList) },
+                                    modifier = if (hubEntryTargetSection == IntegrationSettingsSection.AniList) {
+                                        Modifier.focusRequester(hubEntryFocusRequester)
+                                    } else Modifier
+                                )
+                            }
                             item(key = "integration_hub_animeskip") {
                                 SettingsActionRow(
                                     title = "Anime-Skip",
@@ -1307,6 +1322,10 @@ private fun IntegrationSettingsContent(
             MDBListSettingsContent(
                 initialFocusRequester = mdbListFocusRequester
             )
+        }
+
+        IntegrationSettingsSection.AniList -> {
+            AniListSettingsContent(initialFocusRequester = aniListFocusRequester)
         }
 
         IntegrationSettingsSection.AnimeSkip -> {

@@ -231,6 +231,7 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -371,6 +372,12 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
 
     @Inject
     lateinit var profileManager: ProfileManager
+
+    @Inject
+    lateinit var aniListRepository: com.nuvio.tv.data.anilist.AniListRepository
+
+    @Inject
+    lateinit var aniListProfiles: com.nuvio.tv.data.local.ProfileDataStore
 
     @Inject
     lateinit var authManager: AuthManager
@@ -1637,6 +1644,21 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
 
     private fun captureDeepLinkIntent(intent: Intent?) {
         val url = intent?.dataString?.trim()?.takeIf(String::isNotBlank) ?: return
+        val uri = intent.data
+        if (uri?.scheme == "tiktaktv" && uri.host == "anilist" && uri.path == "/auth") {
+            intent.data = null
+            lifecycleScope.launch {
+                try {
+                    aniListRepository.store.selectProfile(aniListProfiles.activeProfileId.first())
+                    val accepted = aniListRepository.acceptCallback(url)
+                    if (!accepted) android.widget.Toast.makeText(this@MainActivity, R.string.anilist_callback_failed, android.widget.Toast.LENGTH_LONG).show()
+                } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+                catch (_: Exception) {
+                    android.widget.Toast.makeText(this@MainActivity, R.string.anilist_callback_failed, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
         pendingDeepLinkUrl.value = url
     }
 

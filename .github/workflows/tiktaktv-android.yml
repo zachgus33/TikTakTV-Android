@@ -73,7 +73,15 @@ jobs:
       - name: Build sideloadable preview APKs
         env:
           CI_USE_DEBUG_SIGNING: 'true'
+          ANILIST_TV_CLIENT_ID: ${{ vars.ANILIST_TV_CLIENT_ID }}
+          ANILIST_PIN_CLIENT_ID: ${{ vars.ANILIST_PIN_CLIENT_ID }}
         run: ./gradlew :app:assembleFullRelease -PlivetvTestBuild=true
+      - name: Test AniList account and playback policies
+        env:
+          CI_USE_DEBUG_SIGNING: 'true'
+          ANILIST_TV_CLIENT_ID: ${{ vars.ANILIST_TV_CLIENT_ID }}
+          ANILIST_PIN_CLIENT_ID: ${{ vars.ANILIST_PIN_CLIENT_ID }}
+        run: ./gradlew :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.data.anilist.*' -PlivetvTestBuild=true
       - name: Package OpenVPN corresponding source
         run: python3 vpn-android/ci/package-openvpn2-sources.py --output app/build/outputs/apk/full/release/openvpn2-corresponding-source.tar.gz
       - uses: actions/upload-artifact@v4

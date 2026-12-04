@@ -1,0 +1,19 @@
+<resources>
+    <string name="anilist_name">AniList</string>
+    <string name="anilist_description">Connect your anime account and update completed episodes.</string>
+    <string name="anilist_connected_as">Connected as %1$s</string>
+    <string name="anilist_report_progress">Report completed episodes</string>
+    <string name="anilist_reporting_description">Update anime with matching AniList or MyAnimeList IDs. Progress never moves backwards.</string>
+    <string name="anilist_disconnect">Disconnect AniList</string>
+    <string name="anilist_expired">Your AniList authorization expired. Connect again.</string>
+    <string name="anilist_connect_description">Connect this profile to AniList. Use your phone on the same network, or sign in with a browser on this device.</string>
+    <string name="anilist_phone_connect">Connect from phone</string>
+    <string name="anilist_browser_connect">Open AniList in browser</string>
+    <string name="anilist_paste_token">Paste access token</string>
+    <string name="anilist_phone_instructions">Scan with your phone on the same Wi-Fi. Approve TikTakTV on AniList, then paste the token into the phone page. Keep this screen open.</string>
+    <string name="anilist_token_instructions">Paste the complete AniList access token. TikTakTV verifies the account before saving it to this profile.</string>
+    <string name="anilist_verify_connect">Verify and connect</string>
+    <string name="anilist_not_connected">Not connected</string>
+    <string name="anilist_callback_failed">AniList sign-in could not be verified. Return to the profile that started sign-in and try again.</string>
+    <string name="anilist_disconnect_subtitle">Remove AniList authorization from this profile.</string>
+</resources>

@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Sync
+import com.nuvio.tv.data.anilist.AniListAuthState
 import com.nuvio.tv.R
 import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.data.local.MoreLikeThisSourcePreference
@@ -71,8 +74,11 @@ fun TrackingSettingsContent(
     simklViewModel: SimklSettingsViewModel = hiltViewModel(),
     mdbListViewModel: MdbListTrackerViewModel = hiltViewModel(),
     trackingViewModel: TrackingSettingsViewModel = hiltViewModel(),
+    aniListViewModel: AniListSettingsViewModel = hiltViewModel(),
     initialFocusRequester: FocusRequester? = null
 ) {
+    val aniListState by aniListViewModel.state.collectAsStateWithLifecycle()
+    val aniListFocusRequester = remember { FocusRequester() }
     val traktState by traktViewModel.uiState.collectAsStateWithLifecycle()
     val simklState by simklViewModel.uiState.collectAsStateWithLifecycle()
     val mdbListState by mdbListViewModel.uiState.collectAsStateWithLifecycle()
@@ -125,6 +131,7 @@ fun TrackingSettingsContent(
             TrackingProviderId.TRAKT -> traktState.mode == TraktConnectionMode.CONNECTED
             TrackingProviderId.SIMKL -> simklState.mode == SimklConnectionMode.CONNECTED
             TrackingProviderId.MDBLIST -> mdbListState.isConnected
+            TrackingProviderId.ANILIST -> aniListState.connected
             null -> false
         }
         if (activeProvider == dismissOnConnected && connected) {
@@ -142,6 +149,7 @@ fun TrackingSettingsContent(
                 TrackingFocusTarget.TRAKT -> traktFocusRequester.requestFocus()
                 TrackingFocusTarget.SIMKL -> simklFocusRequester.requestFocus()
                 TrackingFocusTarget.MDBLIST -> mdbListFocusRequester.requestFocus()
+                TrackingFocusTarget.ANILIST -> aniListFocusRequester.requestFocus()
                 TrackingFocusTarget.LIBRARY -> libraryFocusRequester.requestFocus()
                 TrackingFocusTarget.WATCH_PROGRESS -> watchProgressFocusRequester.requestFocus()
                 TrackingFocusTarget.CONTINUE_WATCHING -> continueWatchingFocusRequester.requestFocus()
@@ -157,10 +165,12 @@ fun TrackingSettingsContent(
             TrackingProviderId.TRAKT -> TrackingFocusTarget.TRAKT
             TrackingProviderId.SIMKL -> TrackingFocusTarget.SIMKL
             TrackingProviderId.MDBLIST -> TrackingFocusTarget.MDBLIST
+            TrackingProviderId.ANILIST -> TrackingFocusTarget.ANILIST
         }
         activeProvider = provider
         disconnectProvider = null
         when (provider) {
+            TrackingProviderId.ANILIST -> { dismissOnConnected = null }
             TrackingProviderId.TRAKT -> {
                 if (traktState.mode == TraktConnectionMode.CONNECTED) {
                     dismissOnConnected = null
@@ -208,6 +218,9 @@ fun TrackingSettingsContent(
         onTraktClick = { openProvider(TrackingProviderId.TRAKT) },
         onSimklClick = { openProvider(TrackingProviderId.SIMKL) },
         onMdbListClick = { openProvider(TrackingProviderId.MDBLIST) },
+        aniListState = aniListState,
+        aniListFocusRequester = aniListFocusRequester,
+        onAniListClick = { openProvider(TrackingProviderId.ANILIST) },
         onLibrarySourceClick = {
             restoreFocusTarget = TrackingFocusTarget.LIBRARY
             showLibrarySourceDialog = true
@@ -245,6 +258,11 @@ fun TrackingSettingsContent(
     )
 
     when (activeProvider) {
+        TrackingProviderId.ANILIST -> {
+            NuvioDialog(onDismiss = { activeProvider = null }, title = stringResource(R.string.anilist_name), width = 720.dp) {
+                AniListAccountPanel(viewModel = aniListViewModel)
+            }
+        }
         TrackingProviderId.TRAKT -> {
             TraktAccountDialog(
                 state = traktState,
@@ -316,6 +334,7 @@ fun TrackingSettingsContent(
                     TrackingProviderId.TRAKT -> R.string.trakt_disconnect_title
                     TrackingProviderId.SIMKL -> R.string.simkl_disconnect_title
                     TrackingProviderId.MDBLIST -> R.string.mdblist_disconnect_title
+                    TrackingProviderId.ANILIST -> R.string.anilist_disconnect
                 }
             ),
             subtitle = stringResource(
@@ -323,6 +342,7 @@ fun TrackingSettingsContent(
                     TrackingProviderId.TRAKT -> R.string.trakt_disconnect_subtitle
                     TrackingProviderId.SIMKL -> R.string.simkl_disconnect_subtitle
                     TrackingProviderId.MDBLIST -> R.string.mdblist_disconnect_subtitle
+                    TrackingProviderId.ANILIST -> R.string.anilist_disconnect_subtitle
                 }
             ),
             width = 520.dp,
@@ -344,6 +364,7 @@ fun TrackingSettingsContent(
                             TrackingProviderId.TRAKT -> traktViewModel.onDisconnectClick()
                             TrackingProviderId.SIMKL -> simklViewModel.onDisconnect()
                             TrackingProviderId.MDBLIST -> mdbListViewModel.onDisconnect()
+                            TrackingProviderId.ANILIST -> aniListViewModel.disconnect()
                         }
                     },
                     primary = true
@@ -563,7 +584,10 @@ internal fun TrackingSettingsOverview(
     mdbListLibraryLists: MdbListLibraryListsUiState = MdbListLibraryListsUiState(),
     onMdbListLibraryListsClick: () -> Unit = {},
     ratingsFocusRequester: FocusRequester? = null,
-    onRatingsClick: () -> Unit = {}
+    onRatingsClick: () -> Unit = {},
+    aniListState: AniListAuthState = AniListAuthState(),
+    aniListFocusRequester: FocusRequester? = null,
+    onAniListClick: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val traktPresentation = traktConnectionPresentation(traktState)
@@ -631,6 +655,16 @@ internal fun TrackingSettingsOverview(
                                 .testTag(TrackingSettingsTestTags.MDBLIST_PROVIDER)
                         )
                     }
+                }
+                item(key = "tracking_anilist") {
+                    SettingsActionRow(
+                        title = stringResource(R.string.anilist_name),
+                        subtitle = stringResource(R.string.anilist_description),
+                        value = aniListState.username.takeIf { aniListState.connected } ?: stringResource(R.string.anilist_not_connected),
+                        leadingIcon = Icons.Default.Sync,
+                        onClick = onAniListClick,
+                        modifier = aniListFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
+                    )
                 }
                 item(key = "tracking_sources") {
                     SettingsGroupCard(
@@ -896,6 +930,7 @@ private fun ratingSourceLabel(source: TrackingProviderId?): String = when (sourc
     TrackingProviderId.TRAKT -> stringResource(R.string.trakt_name)
     TrackingProviderId.SIMKL -> stringResource(R.string.simkl_name)
     TrackingProviderId.MDBLIST -> stringResource(R.string.mdblist_name)
+    TrackingProviderId.ANILIST -> stringResource(R.string.anilist_name)
     null -> stringResource(R.string.trakt_setting_off)
 }
 
@@ -903,7 +938,7 @@ private fun ratingSourceLabel(source: TrackingProviderId?): String = when (sourc
 private fun ratingSourceDescription(source: TrackingProviderId): String? = when (source) {
     TrackingProviderId.SIMKL -> stringResource(R.string.tracking_ratings_simkl_description)
     TrackingProviderId.MDBLIST -> stringResource(R.string.tracking_ratings_mdblist_description)
-    TrackingProviderId.TRAKT -> null
+    TrackingProviderId.TRAKT, TrackingProviderId.ANILIST -> null
 }
 
 @Composable
@@ -950,6 +985,7 @@ private fun simklRewatchModeOptions(): List<SettingsPickerOption<SimklRewatchMod
 )
 
 private enum class TrackingFocusTarget {
+    ANILIST,
     TRAKT,
     SIMKL,
     MDBLIST,
