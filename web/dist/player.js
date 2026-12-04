@@ -323,6 +323,7 @@ setInterval(showSchedule, 60_000);
 const codeField = document.getElementById('friendCode');
 const codeStatus = document.getElementById('codeStatus');
 const applyCode = document.getElementById('applyCode');
+const saveCode = document.getElementById('saveCode');
 const torboxKey = document.getElementById('torboxKey');
 const torboxStatus = document.getElementById('torboxStatus');
 const torboxFiles = document.getElementById('torboxFiles');
@@ -378,9 +379,38 @@ function clearReview() {
   applyCode.hidden = true;
 }
 
-codeField.addEventListener('input', clearReview);
+codeField.addEventListener('input', () => {
+  clearReview();
+  saveCode.disabled = true;
+});
+saveCode.addEventListener('click', () => {
+  const download = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([codeField.value], { type: 'text/plain' }));
+  download.href = url;
+  download.download = 'TikTakTV-setup.tttv';
+  download.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+});
+document.getElementById('codeFile').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  clearReview();
+  saveCode.disabled = true;
+  if (file.size > 12 * 1024 * 1024) {
+    showCodeStatus('This Friend Code file is too large.');
+    return;
+  }
+  try {
+    codeField.value = await file.text();
+    document.getElementById('previewCode').click();
+  } catch {
+    showCodeStatus('Could not read this Friend Code file.');
+  }
+});
 document.getElementById('createCode').addEventListener('click', () => {
   clearReview();
+  saveCode.disabled = true;
   try {
     const selected = Array.from(document.querySelectorAll('#shareSections input:checked'), input => input.value);
     const setup = CatalogSetup.export();
@@ -390,6 +420,7 @@ document.getElementById('createCode').addEventListener('click', () => {
       throw new Error('Add setup data for every selected category before creating a code.');
     }
     codeField.value = FriendCode.encode(setup, selected);
+    saveCode.disabled = false;
     codeField.select();
     showCodeStatus('Copy the selected code and send it privately.');
   } catch (error) {
@@ -428,6 +459,7 @@ applyCode.addEventListener('click', () => {
   CatalogSetup.apply(pendingSetup);
   clearReview();
   codeField.value = '';
+  saveCode.disabled = true;
   showCodeStatus('Friend Code setup applied.');
 });
 

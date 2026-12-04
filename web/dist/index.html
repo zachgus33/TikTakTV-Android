@@ -102,10 +102,13 @@
 </fieldset>
 <p>Anyone with the code can read and use everything you include. Share it privately.</p>
 <button type="button" id="createCode">Create code</button>
+<button type="button" id="saveCode" disabled>Save code to file</button>
 </details>
 <label for="friendCode">Friend Code</label>
 <textarea id="friendCode" rows="3" autocomplete="off" spellcheck="false"></textarea>
 <button type="button" id="previewCode">Review import</button>
+<label for="codeFile">Or open a Friend Code file</label>
+<input id="codeFile" type="file" accept=".tttv,text/plain">
 <button type="button" id="applyCode" hidden>Apply setup</button>
 <p id="codeStatus" role="status" hidden></p>
 </section>
