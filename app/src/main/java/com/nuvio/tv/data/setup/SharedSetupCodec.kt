@@ -16,9 +16,19 @@ object SharedSetupCodec {
     fun portable(input: JsonObject): JsonObject {
         require(input.keys.all { it in sections }) { "Unknown setup category." }
         val live = input["liveTv"] as? JsonObject
-        val result = if (live == null) input else JsonObject(input + ("liveTv" to JsonObject(live.filterKeys {
-            it !in setOf("programs", "guideUpdatedAt", "guideSchema")
-        })))
+        val result = if (live == null) input else {
+            val fields = live.filterKeys { it !in setOf("programs", "guideUpdatedAt", "guideSchema") }.toMutableMap()
+            if (live["xtream"] is JsonObject || (live["playlistUrl"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true) {
+                fields["channels"] = JsonArray(emptyList()); fields["hydrateFromSources"] = JsonPrimitive(true)
+            }
+            (live["nativeSettings"] as? JsonObject)?.let { settings ->
+                fields["nativeSettings"] = JsonObject(settings.filterKeys { key ->
+                    key !in setOf("vpn_profiles_v1","device_settings_v1") &&
+                        listOf("usenet_","tv_setting_v1_","mobile_setting_v1_","seek_thumbs_","subtitle_sync_").none { key.startsWith(it) }
+                })
+            }
+            JsonObject(input + ("liveTv" to JsonObject(fields)))
+        }
         require(result.toString().toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Shared setup exceeds the size limit." }
         return result
     }

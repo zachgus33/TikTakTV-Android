@@ -26,6 +26,14 @@ The six tracking cards provide connection verification, explicit list/history/re
 
 Save TMDB and MDBList metadata keys in Settings → Integrations. Saving a key enables its enrichment setting; its master switch can still be disabled explicitly. TMDB accepts both API keys and API Read Access Tokens. MDBList metadata ratings and MDBList tracking are separate account controls.
 
+## Friend Codes and account setup
+
+Friend Code imports are saved under the recipient's signed-in account and profile. Both clients use the `tv` profile-settings row for the portable `tiktaktv_shared_setup` feature; normal web appearance/playback settings keep their own platform rows. The same account backend must be configured in both builds. The web build reads `NUVIO_SUPABASE_URL` and `NUVIO_SUPABASE_ANON_KEY` from `web/client/.env.local`; native preview builds read the corresponding GitHub repository variables. These are public account-server settings, not service-role credentials.
+
+The TV checks for saved setup after sign-in and profile changes, then every 30 seconds. The website checks after sign-in, when focused, and every 30 seconds. Settings → Integrations → Friend Codes on TV and the website Friend Code screen also offer **Sync now**. Selected categories retain their complete imported payload, including addon configuration URLs and a shared TorBox key. Downloaded guide programmes stay in each device's cache. An import creates the recipient's setup; it does not subscribe them to changes in the sender's account.
+
+Failed account writes keep a scoped local outbox and can retry after restart. The web iframe cache is scoped to backend, account and profile. **Use on this device** remains local storage and explicitly reports that signing in is required for TV sync. Physical TV/iOS testing and a production-account round trip remain required before deployment.
+
 ## Playback and guide behavior
 
 Playback sources register with the same-origin media relay, which preserves byte ranges and rewrites HLS playlists. Unsupported audio tracks can use server conversion while the browser decodes video. This does not add every video codec to every browser. Streams still need valid provider credentials, reachable upstream hosts, and playable video. The server refuses private network sources unless `TIKTAKTV_ALLOW_PRIVATE_MEDIA=1` is set intentionally for a local IPTV source.
@@ -38,6 +46,11 @@ Channels, guide listings and playback progress are kept in browser storage. Cach
 npm run check --prefix web/client
 npm test --prefix web/client
 npm run build --prefix web/client
+npm exec --prefix web/client -- playwright install chromium firefox
+# With the local server running on port 8000:
+npm run verify:setup --prefix web/client
 ```
+
+The setup browser check uses a controlled account-backend fixture and independent browser contexts; it does not sign into a real user account. It verifies Chromium → Firefox restore, native-format → web restore, mobile restore, account separation, retained TV settings and failed-upload recovery after reload. Screenshots are saved to `/tmp/tiktaktv-shared-setup` (override with `TIKTAKTV_BROWSER_ARTIFACTS`).
 
 Browser checks cover desktop Chromium and Firefox plus a mobile Chromium viewport. They exercise add-on catalogs, metadata, library, Friend Code export, sports rows/logos/follows, sports-first Multiview, full-playlist matching, streamed/cached guides, a real no-CORS media fixture, unsupported audio conversion, and Continue Watching after reload. These are development checks, not certification on physical iOS or Fire TV devices. Production remains a separate deployment.

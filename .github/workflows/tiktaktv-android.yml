@@ -73,19 +73,32 @@ jobs:
       - name: Test account and playback policies
         env:
           CI_USE_DEBUG_SIGNING: 'true'
+          NUVIO_SUPABASE_URL: ${{ vars.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ vars.NUVIO_SUPABASE_ANON_KEY }}
           TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}
           SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
           ANILIST_TV_CLIENT_ID: ${{ vars.ANILIST_TV_CLIENT_ID }}
           ANILIST_PIN_CLIENT_ID: ${{ vars.ANILIST_PIN_CLIENT_ID }}
-        run: bash .github/scripts/gradle-with-retry.sh :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.data.anilist.*' --tests 'com.nuvio.tv.data.setup.*' --tests 'com.nuvio.tv.core.sync.ProviderCredentialModelsTest' --tests 'com.nuvio.tv.data.repository.TraktOAuthTransportTest' --tests 'com.nuvio.tv.core.tracking.*' -PlivetvTestBuild=true
+        run: bash .github/scripts/gradle-with-retry.sh :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.data.anilist.*' --tests 'com.nuvio.tv.data.setup.*' --tests 'com.nuvio.tv.core.sync.ProviderCredentialModelsTest' --tests 'com.nuvio.tv.data.repository.TraktOAuthTransportTest' --tests 'com.nuvio.tv.core.tracking.*' -PlivetvTestBuild=true -PtiktaktvPreview=true
       - name: Build sideloadable preview APKs
         env:
           CI_USE_DEBUG_SIGNING: 'true'
+          NUVIO_SUPABASE_URL: ${{ vars.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ vars.NUVIO_SUPABASE_ANON_KEY }}
           TRAKT_CLIENT_ID: ${{ vars.TRAKT_CLIENT_ID }}
           SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
           ANILIST_TV_CLIENT_ID: ${{ vars.ANILIST_TV_CLIENT_ID }}
           ANILIST_PIN_CLIENT_ID: ${{ vars.ANILIST_PIN_CLIENT_ID }}
-        run: bash .github/scripts/gradle-with-retry.sh :app:assembleFullRelease -PlivetvTestBuild=true
+        run: bash .github/scripts/gradle-with-retry.sh :app:assembleFullRelease -PlivetvTestBuild=true -PtiktaktvPreview=true
+      - name: Upload account and playback test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TikTakTV-test-results-${{ github.run_attempt }}
+          path: |
+            app/build/reports/tests/testFullReleaseUnitTest
+            app/build/test-results/testFullReleaseUnitTest
+          if-no-files-found: ignore
       - name: Package OpenVPN corresponding source
         run: python3 vpn-android/ci/package-openvpn2-sources.py --output app/build/outputs/apk/full/release/openvpn2-corresponding-source.tar.gz
       - uses: actions/upload-artifact@v4

@@ -58,7 +58,10 @@ class SharedSetupService @Inject constructor(
             combine(auth.authState, profiles.activeProfileId) { account, profile ->
                 (account as? AuthState.FullAccount)?.let { SetupScope(it.userId, profile) }
             }.distinctUntilChanged().collectLatest { expected ->
-                if (expected == null) { status.value = "Sign in to sync Friend Code setup with your account."; return@collectLatest }
+                if (expected == null) {
+                    if (auth.currentUserId == null) status.value = "Sign in to sync Friend Code setup with your account."
+                    return@collectLatest
+                }
                 while (currentCoroutineContext().isActive) {
                     runCatching { sync(expected) }.onFailure {
                         if (it is CancellationException) throw it
@@ -86,6 +89,7 @@ class SharedSetupService @Inject constructor(
         return rows.firstOrNull()?.settingsJson ?: buildJsonObject { put("version",3);put("features",buildJsonObject {}) }
     }
 
+    internal fun close() { worker.cancel() }
     suspend fun syncNow() { sync(current()) }
     private suspend fun sync(expected: SetupScope) = lock.withLock {
         requireScope(expected)
@@ -166,6 +170,7 @@ class SharedSetupService @Inject constructor(
         }
         setup["liveTv"]?.jsonObject?.let { tv ->
             tv["channels"]?.jsonArray?.forEach { requireHttp(it.jsonObject.getValue("url").jsonPrimitive.content) }
+            tv["playlistUrl"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)?.let(::requireHttp)
             tv["guideUrl"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)?.let(::requireHttp)
             tv["xtream"]?.takeUnless { it is JsonNull }?.jsonObject?.let { requireHttp(it.getValue("server").jsonPrimitive.content) }
         }
@@ -221,12 +226,51 @@ class SharedSetupService @Inject constructor(
             }
         }
         requireScope(expected)
-        setup["liveTv"]?.jsonObject?.let { tv -> applyLiveTv(expected,tv) }
+        setup["liveTv"]?.jsonObject?.let { tv ->
+            applyLiveTv(expected,tv)
+            requireScope(expected)
+            (tv["sports"] as? JsonObject)?.let { sports ->
+                val teams=(sports["teams"] as? JsonArray).orEmpty().map { entry ->
+                    val team=entry.jsonObject
+                    com.nuvio.tv.livetv.sports.FollowedTeam(team.getValue("leagueId").jsonPrimitive.content,
+                        team.getValue("id").jsonPrimitive.content,team.getValue("name").jsonPrimitive.content,
+                        team["abbr"]?.jsonPrimitive?.content.orEmpty(),null,team["logo"]?.jsonPrimitive?.contentOrNull)
+                }
+                val sportsNames=(sports["sports"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet()
+                val leagues=(sports["leagues"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet() +
+                    com.nuvio.tv.livetv.sports.SportsCatalog.all.filter { it.sport.label in sportsNames }.map { it.id }
+                livePrefs.editSportsMine { raw -> com.nuvio.tv.livetv.sports.SportsFollows.fromJson(raw)
+                    .copy(teams=teams,leagues=leagues,setUp=true).toJson() }
+            }
+            // Native favorites use channel keys; portable favorites use stream
+            // URLs, which survive a playlist being reconstructed on a new TV.
+            (tv["favorites"] as? JsonArray)?.let { entries ->
+                val urls=entries.map { it.jsonPrimitive.content }.toSet()
+                val sourceIds=livePrefs.currentPlaylists().map { it.id }.toSet()
+                worker.launch {
+                    runCatching {
+                        val channels=withTimeout(60_000) { live.channels.first { values ->
+                            values.any { it.sourceId in sourceIds && (urls.isEmpty() || it.url in urls) }
+                        } }
+                        requireScope(expected)
+                        livePrefs.setFavoritesIn(channels.map { it.key },channels.filter { it.url in urls }.map { it.key }.toSet())
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun applyLiveTv(expected: SetupScope, tv: JsonObject) {
         val native=tv["nativeSettings"] as? JsonObject
         if (native != null) {
+            // Channel files are local caches. Recreate them from the portable
+            // channel records before restoring a setup exported by another TV.
+            val rawPlaylists=(native["playlists"] as? JsonObject)?.get("v")?.jsonPrimitive?.contentOrNull
+            rawPlaylists?.let { Json.parseToJsonElement(it).jsonArray }?.forEach { source ->
+                source.jsonObject["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("tiktaktv-shared:") }?.let {
+                    writeChannelFile(tv,it.removePrefix("tiktaktv-shared:"))
+                }
+            }
             val changed=livePrefs.importFromSync(JSONObject(native.toString()))
             requireScope(expected);live.reloadAfterSync(changed);return
         }
@@ -238,19 +282,11 @@ class SharedSetupService @Inject constructor(
             xtreamPassword=xtream.getValue("password").jsonPrimitive.content,
             importLive=xtream["live"]?.jsonPrimitive?.booleanOrNull != false,
             importVod=xtream["vod"]?.jsonPrimitive?.booleanOrNull != false)
-        else {
+        else if ((tv["playlistUrl"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true) {
+            PlaylistSource(id,"TikTakTV",tv.getValue("playlistUrl").jsonPrimitive.content)
+        } else {
             val filename="profile-${expected.profileId}.m3u"
-            val dir=File(context.filesDir,"shared-setup").apply { mkdirs() }
-            val m3u=buildString {
-                appendLine("#EXTM3U")
-                (tv["channels"] as? JsonArray).orEmpty().forEach { entry ->
-                    val channel=entry.jsonObject
-                    fun field(key:String)=channel[key]?.jsonPrimitive?.content.orEmpty().replace(Regex("[\\r\\n\"]")," ")
-                    appendLine("#EXTINF:-1 tvg-id=\"${field("id")}\" tvg-logo=\"${field("logo")}\" group-title=\"${field("group")}\",${field("name")}")
-                    appendLine(channel.getValue("url").jsonPrimitive.content)
-                }
-            }
-            File(dir,filename).writeText(m3u)
+            writeChannelFile(tv,filename)
             PlaylistSource(id,"TikTakTV", "tiktaktv-shared:$filename")
         }
         requireScope(expected)
@@ -260,6 +296,26 @@ class SharedSetupService @Inject constructor(
         live.reloadAfterSync(setOf(id,"$id-guide"))
     }
 
+    private fun writeChannelFile(tv: JsonObject, filename: String) {
+        require(filename.matches(Regex("profile-[1-9][0-9]*\\.m3u"))) { "Invalid saved playlist." }
+        val dir=File(context.filesDir,"shared-setup").apply { mkdirs() }
+        val m3u=buildString {
+            appendLine("#EXTM3U")
+            (tv["channels"] as? JsonArray).orEmpty().forEach { entry ->
+                val channel=entry.jsonObject
+                fun field(key:String)=channel[key]?.jsonPrimitive?.content.orEmpty().replace(Regex("[\\r\\n\"]")," ")
+                appendLine("#EXTINF:-1 tvg-id=\"${field("id")}\" tvg-logo=\"${field("logo")}\" group-title=\"${field("group")}\",${field("name")}")
+                appendLine(channel.getValue("url").jsonPrimitive.content)
+            }
+        }
+        val temporary=File(dir,"$filename.tmp")
+        temporary.writeText(m3u)
+        check(temporary.renameTo(File(dir,filename))) { "Could not save shared channels." }
+    }
+
+    private fun addonBase(url: String): String = url.substringBefore('?').removeSuffix("/manifest.json").trimEnd('/') +
+        url.substringAfter('?', "").let { if (it.isBlank()) "" else "?$it" }
+
     suspend fun createCode(selected: Set<String>): String {
         val expected=current()
         val previous=store(expected).data.first()[documentKey]?.let { runCatching {
@@ -268,11 +324,11 @@ class SharedSetupService @Inject constructor(
         }.getOrNull() } ?: JsonObject(emptyMap())
         val setup=buildJsonObject {
             if ("addons" in selected) {
-                val old=(previous["addons"] as? JsonArray).orEmpty().associateBy { it.jsonObject["url"]?.jsonPrimitive?.content?.removeSuffix("/manifest.json") }
+                val old=(previous["addons"] as? JsonArray).orEmpty().associateBy { it.jsonObject["url"]?.jsonPrimitive?.content?.let(::addonBase) }
                 val enabled=addons.addonEnabledStates.first();val names=addons.userSetNames.first()
                 put("addons",buildJsonArray { addons.installedAddonUrls.first().forEach { base ->
                     val url=if (base.substringBefore('?').endsWith("/manifest.json")) base else base.substringBefore('?').trimEnd('/')+"/manifest.json"+base.substringAfter('?',"").let { if(it.isBlank()) "" else "?$it" }
-                    val prior=old[base] as? JsonObject ?: buildJsonObject {}
+                    val prior=old[addonBase(base)] as? JsonObject ?: buildJsonObject {}
                     add(JsonObject(prior+buildJsonObject { put("url",url);put("enabled",enabled[base] != false)
                         put("manifest",prior["manifest"] ?: buildJsonObject {put("id",base);put("name",names[base] ?: "Add-on")}) }))
                 } })
@@ -283,6 +339,7 @@ class SharedSetupService @Inject constructor(
                 require(settings.torboxApiKey.isNotBlank()) { "Configure TorBox before sharing it." }
                 val preferences=factory.get(expected.profileId,"debrid_settings").data.first()
                 put("torbox",buildJsonObject {
+                    (previous["torbox"] as? JsonObject)?.forEach { (key,value) -> put(key,value) }
                     put("apiKey",settings.torboxApiKey)
                     put("nativePreferences",buildJsonObject { preferences.asMap().forEach { (key,value) ->
                         if(key.name in setOf("premiumize_api_key","real_debrid_api_key")) return@forEach
@@ -297,15 +354,33 @@ class SharedSetupService @Inject constructor(
                 })
             }
             if ("liveTv" in selected) put("liveTv",buildJsonObject {
+                (previous["liveTv"] as? JsonObject)?.forEach { (key,value) -> put(key,value) }
                 put("nativeSettings",Json.parseToJsonElement(livePrefs.exportForSync().toString()))
+                livePrefs.currentPlaylists().singleOrNull()?.let { source ->
+                    if (source.xtreamServer.isNotBlank()) put("xtream",buildJsonObject {
+                        put("server",source.xtreamServer);put("user",source.xtreamUsername);put("password",source.xtreamPassword)
+                        put("live",source.importLive);put("vod",source.importVod)
+                    }) else if (source.url.startsWith("https://") || source.url.startsWith("http://")) put("playlistUrl",source.url)
+                }
                 put("channels",buildJsonArray { live.channels.value.forEach { channel ->
                     if(channel.url.startsWith("https://") || channel.url.startsWith("http://")) add(buildJsonObject {
                         put("id",channel.tvgId ?: channel.name);put("name",channel.name);put("group",channel.group)
                         put("url",channel.url);put("logo",channel.logo.orEmpty())
                     })
                 } })
-                put("guideUrl",livePrefs.currentEpgSources().firstOrNull()?.url.orEmpty())
-                put("favorites",buildJsonArray {})
+                put("guideUrl",livePrefs.currentEpgSources().firstOrNull { it.url.startsWith("https://") || it.url.startsWith("http://") }?.url.orEmpty())
+                val favorites=livePrefs.userState.first().favorites.toSet()
+                put("favorites",buildJsonArray { live.channels.value.filter { it.key in favorites }.forEach { add(JsonPrimitive(it.url)) } })
+                val follows=com.nuvio.tv.livetv.sports.SportsFollows.fromJson(livePrefs.sportsMineJson.first())
+                put("sports",buildJsonObject {
+                    put("sports",buildJsonArray {});put("channels",buildJsonObject {})
+                    (previous["liveTv"] as? JsonObject)?.get("sports")?.let { it as? JsonObject }?.forEach { (key,value) -> put(key,value) }
+                    put("leagues",buildJsonArray { follows.leagues.forEach { add(JsonPrimitive(it)) } })
+                    put("teams",buildJsonArray { follows.teams.forEach { team -> add(buildJsonObject {
+                        put("id",team.teamId);put("leagueId",team.leagueId);put("name",team.name)
+                        put("abbr",team.abbr);put("logo",team.logo.orEmpty())
+                    }) } })
+                })
             })
         }
         requireScope(expected)

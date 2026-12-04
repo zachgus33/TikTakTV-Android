@@ -1332,7 +1332,11 @@ export function App() {
       .catch(() => undefined)
       // Written back to the same list it was read from. Saving under this
       // profile's own id would create a shadow list nothing reads.
-      .then(() => saveAddons(effectiveAddonProfileIndex(profile), normalized));
+      .then(() => {
+        if (generation !== profileGeneration.current || activeProfileIndexRef.current !== profileIndex)
+          throw new Error("Profile changed before add-ons could be saved.");
+        return saveAddons(effectiveAddonProfileIndex(profile), normalized);
+      });
     addonWriteQueue.current = write.catch(() => undefined);
     const installedTask = refreshContent
       ? loadInstalledAddons(normalized)

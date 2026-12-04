@@ -30,6 +30,14 @@ class SharedSetupCodecTest {
         assertNotNull(SharedSetupCodec.read(updated,"one"))
         assertThrows(IllegalArgumentException::class.java) { SharedSetupCodec.read(updated,"other") }
     }
+    @Test fun providerDownloadsAreRebuiltWithoutSharingUnselectedServiceCredentials() {
+        val setup=Json.parseToJsonElement("""{"liveTv":{"channels":[{"id":"one","url":"https://tv.test/one"}],"xtream":{"server":"https://tv.test","user":"user","password":"pass"},"nativeSettings":{"playlists":{"t":"str","v":"[]"},"vpn_profiles_v1":{"v":"vpn-key"},"usenet_sources_v1_p1":{"v":"usenet-key"}}}}""").jsonObject
+        val result=SharedSetupCodec.portable(setup).getValue("liveTv").jsonObject
+        assertEquals(JsonArray(emptyList()),result["channels"])
+        assertEquals(setOf("playlists"),result.getValue("nativeSettings").jsonObject.keys)
+        assertEquals("pass",result.getValue("xtream").jsonObject.getValue("password").jsonPrimitive.content)
+    }
+
     @Test fun rejectsMalformedAndUnexpectedCodes() {
         listOf("broken","TTTV1.!!!!","TTTV1.e30").forEach { value -> assertThrows(Exception::class.java) { SharedSetupCodec.decode(value) } }
         assertThrows(IllegalArgumentException::class.java) { SharedSetupCodec.portable(Json.parseToJsonElement("""{"credentials":"no"}""").jsonObject) }

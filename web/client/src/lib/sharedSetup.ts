@@ -13,14 +13,24 @@ export function portableSetup(input: unknown): PortableSetup {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid shared setup.');
   const data = input as Record<string, unknown>;
   if (Object.keys(data).some(key => !SETUP_SECTIONS.includes(key as SetupSection))) throw new Error('Unknown setup category.');
-  const result: PortableSetup = structuredClone(data);
+  const result: PortableSetup = { ...data };
   if (result.liveTv && typeof result.liveTv === 'object' && !Array.isArray(result.liveTv)) {
-    const live = result.liveTv as Record<string, unknown>;
+    const live = { ...result.liveTv as Record<string, unknown> };
+    result.liveTv = live;
     // Guide listings and download timestamps are a device cache, not setup.
     delete live.programs; delete live.guideUpdatedAt; delete live.guideSchema;
+    if (live.xtream || typeof live.playlistUrl === 'string' && live.playlistUrl) {
+      live.channels = []; // Rebuilt from the provider on a new device; never upload a 56k-channel cache.
+      live.hydrateFromSources = true;
+    }
+    if (live.nativeSettings && typeof live.nativeSettings === 'object') {
+      live.nativeSettings = Object.fromEntries(Object.entries(live.nativeSettings).filter(([key]) =>
+        !['vpn_profiles_v1','device_settings_v1'].includes(key) &&
+        !['usenet_','tv_setting_v1_','mobile_setting_v1_','seek_thumbs_','subtitle_sync_'].some(prefix=>key.startsWith(prefix))));
+    }
   }
   if (new TextEncoder().encode(JSON.stringify(result)).byteLength > 8 * 1024 * 1024) throw new Error('Shared setup exceeds the size limit.');
-  return result;
+  return structuredClone(result);
 }
 
 export function sharedSetupFromBlob(blob: SettingsBlob | null, ownerId: string): SharedSetup | null {

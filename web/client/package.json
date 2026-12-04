@@ -12,7 +12,8 @@
     "verify:remux": "node scripts/verify-remux.mjs",
     "prebuild": "node scripts/sync-iptv.mjs",
     "predev": "node scripts/sync-iptv.mjs",
-    "serve": "node ../server/dev.mjs"
+    "serve": "node ../server/dev.mjs",
+    "verify:setup": "node scripts/verify-shared-setup.cjs"
   },
   "dependencies": {
     "@mediabunny/ac3": "^1.54.0",
@@ -30,6 +31,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.4",
     "esbuild": "^0.28.2",
+    "playwright": "^1.64.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.1",
     "vite-plugin-pwa": "^1.2.0"

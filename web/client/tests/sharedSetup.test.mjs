@@ -40,3 +40,18 @@ test('malformed setup cannot silently overwrite saved setup', () => {
   assert.throws(()=>portableSetup({unexpected:'value'}));
   assert.throws(()=>sharedSetupFromBlob({features:{tiktaktv_shared_setup:{document:{type:'string',value:'broken'}}}},'user'));
 });
+
+test('a large provider library syncs its login without uploading downloaded channels or guide', () => {
+  const setup={liveTv:{channels:Array.from({length:56_000},(_,id)=>({id:String(id),name:'Channel '+id,url:'https://tv.test/private-user/private-password/'+id})),programs:[['guide',Array.from({length:100_000},()=>({name:'Programme'}))]],xtream:{server:'https://tv.test',user:'private-user',password:'private-password',live:true,vod:true},guideUrl:'https://tv.test/xmltv.php'}};
+  const result=portableSetup(setup);
+  assert.deepEqual(result.liveTv.channels,[]);
+  assert.equal(result.liveTv.hydrateFromSources,true);
+  assert.equal(result.liveTv.xtream.password,'private-password');
+  assert.ok(JSON.stringify(result).length<1024);
+  assert.equal(setup.liveTv.channels.length,56_000);
+});
+
+test('sharing Live TV does not implicitly bundle unrelated VPN or Usenet credentials', () => {
+  const result=portableSetup({liveTv:{channels:[],nativeSettings:{playlists:{t:'str',v:'[]'},vpn_profiles_v1:{v:'vpn-key'},usenet_sources_v1_p1:{v:'usenet-key'},tv_setting_v1_datastore_1_debrid_settings:{v:'other-secret'}}}});
+  assert.deepEqual(Object.keys(result.liveTv.nativeSettings),['playlists']);
+});

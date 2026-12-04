@@ -1,0 +1,47 @@
+const {chromium,firefox,devices}=require('playwright');
+const fs=require('node:fs');const path=require('node:path');
+const artifacts=process.env.TIKTAKTV_BROWSER_ARTIFACTS || '/tmp/tiktaktv-shared-setup';fs.mkdirSync(artifacts,{recursive:true});const assert=require('node:assert/strict');
+const base=process.env.TIKTAKTV_TEST_URL || 'http://127.0.0.1:8000', backend='https://account.fixture.invalid';
+const manifest={id:'fixture.addon',name:'Configured AIO',version:'1.0.0',resources:['stream'],types:['movie'],catalogs:[]};
+const state=new Map();let failWrites=false;
+function store(owner){if(!state.has(owner))state.set(owner,{blobs:{},addons:[],credentials:[],collections:[]});return state.get(owner)}
+async function context(browser,owner,options={}){const c=await browser.newContext({viewport:{width:1365,height:900},serviceWorkers:'block',...options});
+await c.route(backend+'/**',async r=>{const path=new URL(r.request().url()).pathname;const data=r.request().postDataJSON()||{};const s=store(owner);let value=[];
+if(path.startsWith('/auth/'))value={access_token:'fixture-access-'+owner,refresh_token:'fixture-refresh-'+owner,user:{id:owner,email:owner+'@fixture.test'}};
+else if(path.endsWith('sync_pull_profiles'))value=[{id:owner+'-1',user_id:owner,profile_index:1,name:'Main profile',avatar_color_hex:'#89b7ed'},{id:owner+'-2',user_id:owner,profile_index:2,name:'Second profile'}];
+else if(path.endsWith('sync_pull_profile_settings_blob'))value=s.blobs[data.p_profile_id+':'+data.p_platform]?[{settings_json:s.blobs[data.p_profile_id+':'+data.p_platform]}]:[];
+else if(path.endsWith('sync_push_profile_settings_blob')){if(failWrites && data.p_platform==='tv')return r.fulfill({status:503,json:{message:'Fixture offline'}});s.blobs[data.p_profile_id+':'+data.p_platform]=data.p_settings_json;value=null;}
+else if(path.endsWith('sync_pull_provider_credentials'))value=s.credentials;
+else if(path.endsWith('sync_push_provider_credentials')){s.credentials=data.p_credentials;value=null;}
+else if(path.endsWith('sync_pull_collections'))value=[{collections_json:s.collections}];
+else if(path.endsWith('sync_push_collections')){s.collections=data.p_collections_json;value=null;}
+else if(path.endsWith('sync_push_addons')){s.addons=data.p_addons;value=null;}
+else if(path.includes('/rest/v1/addons'))value=s.addons;
+else if(path.includes('delta_cursor'))value=null;
+else if(path.includes('_delta'))return r.fulfill({status:404,json:{message:'No deltas in fixture'}});
+await r.fulfill({json:value});});
+await c.route('https://addon.fixture.invalid/**',r=>r.fulfill({json:manifest}));
+return c;}
+async function login(c){const p=await c.newPage();p.on('pageerror',e=>console.error('PAGEERROR',e.stack));await p.goto(base);
+const check=p.locator('.check-row input');if(!await check.isChecked())await p.locator('.check-row').click();
+await p.getByLabel('Backend URL').fill(backend);await p.getByLabel('Publishable key',{exact:true}).fill('fixture-publishable-key');await p.getByLabel('Email',{exact:true}).fill('test@fixture.test');await p.getByLabel('Password',{exact:true}).fill('fixture-password');
+await p.getByRole('button',{name:'Sign in',exact:true}).click();await p.getByRole('button',{name:/Main profile/}).click();await p.locator('#boot-splash').waitFor({state:'hidden'});
+await p.locator(p.viewportSize().width<760?'.bottom-nav':'.rail').getByRole('button',{name:'Friend Code',exact:true}).click();await p.locator('iframe').waitFor();
+await p.getByText('Setup synced with your account.',{exact:false}).waitFor();return p;}
+function doc(owner){return JSON.parse(store(owner).blobs['1:tv'].features.tiktaktv_shared_setup.document.value)}
+function nativeWrite(owner,patch){const s=store(owner);const blob=s.blobs['1:tv']||{version:3,features:{}};const old=blob.features.tiktaktv_shared_setup?JSON.parse(blob.features.tiktaktv_shared_setup.document.value).setup:{};blob.features.tiktaktv_shared_setup={document:{type:'string',value:JSON.stringify({version:1,ownerId:owner,revision:'native-'+Date.now(),setup:{...old,...patch}})}};s.blobs['1:tv']=blob;}
+async function importCode(p,setup){const f=p.frameLocator('iframe');await f.locator('#friendCode').fill('TTTV1.'+Buffer.from(JSON.stringify(setup)).toString('base64url'));await f.locator('#previewCode').click();await f.locator('#applyCode').click();}
+(async()=>{const chrome=await chromium.launch(),fox=await firefox.launch();try{
+const a=await context(chrome,'alice'),b=await context(fox,'alice'),other=await context(chrome,'bob');
+store('alice').blobs['1:tv']={version:3,features:{player_settings:{keep:{type:'boolean',value:true}}}};
+const p=await login(a);
+const setup={addons:[{url:'https://addon.fixture.invalid/private-config/manifest.json',manifest,enabled:true,future:{full:'kept'}}],collections:[{id:'one',title:'Shared collection',folders:[],future:'kept'}],torbox:{apiKey:'shared-api-key',nativePreferences:{stream_max_results:{type:'int',value:10}}},liveTv:{channels:[{id:'sports.one',name:'Sports One',group:'Sports',url:'https://media.fixture.invalid/live/one.m3u8',logo:'https://art.fixture.invalid/sports.png'}],programs:[],guideUrl:'',favorites:[],calendar:[]}};
+await importCode(p,setup);await p.waitForFunction(()=>document.querySelector('.setup-sync-status')?.textContent.includes('Setup synced with your account.'));await new Promise(r=>setTimeout(r,700));assert.equal(doc('alice').setup.torbox.apiKey,'shared-api-key');assert.equal(doc('alice').setup.addons[0].future.full,'kept');assert.equal(store('alice').blobs['1:tv'].features.player_settings.keep.value,true);
+const q=await login(b);await q.frameLocator('iframe').locator('#torboxKey').waitFor({state:'attached'});assert.equal(await q.frameLocator('iframe').locator('#torboxKey').inputValue(),'shared-api-key');assert.ok(await q.frames()[1].evaluate(()=>exportSetup().liveTv.channels.some(c=>c.name==='Sports One')));
+const z=await login(other);assert.equal(await z.frameLocator('iframe').locator('#torboxKey').inputValue(),'');
+nativeWrite('alice',{torbox:{apiKey:'from-tv-key',nativePreferences:{stream_max_results:{type:'int',value:20}}}});await p.getByRole('button',{name:'Sync now',exact:true}).click();await p.frameLocator('iframe').locator('#torboxKey').waitFor({state:'attached'});await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.document.getElementById('torboxKey').value==='from-tv-key');
+failWrites=true;await importCode(p,{torbox:{apiKey:'offline-key'}});await p.getByText('Account sync unavailable.',{exact:false}).waitFor();await p.reload();await p.locator('#boot-splash').waitFor({state:'hidden'});await p.locator(p.viewportSize().width<760?'.bottom-nav':'.rail').getByRole('button',{name:'Friend Code',exact:true}).click();await p.getByText('Account sync unavailable.',{exact:false}).waitFor();failWrites=false;await p.getByRole('button',{name:'Sync now',exact:true}).click();await p.getByText('Setup synced with your account.',{exact:false}).waitFor();assert.equal(doc('alice').setup.torbox.apiKey,'offline-key');
+const phone=await context(chrome,'alice',devices['Pixel 7']);const mobile=await login(phone);assert.equal(await mobile.frameLocator('iframe').locator('#torboxKey').inputValue(),'offline-key');assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await mobile.screenshot({path:path.join(artifacts,'shared-account-phone.png')});await phone.close();
+await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});console.log('PASS Chromium -> independent Firefox account restore; native-format -> web restore; account isolation; mobile restore; retained TV settings; failed save persists across reload and retries.');
+await a.close();await b.close();await other.close();
+}finally{await chrome.close();await fox.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

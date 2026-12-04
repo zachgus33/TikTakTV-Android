@@ -7,7 +7,7 @@ import { platform } from '../platform/index';
 export function useSharedAccountSetup(session: Session, profileIndex: number) {
   const scope = JSON.stringify([session.backend.url, session.user.id, profileIndex]);
   const key = 'tiktaktv-setup-outbox:' + scope;
-  const [state, setState] = useState<{setup:PortableSetup; revision:string; ready:boolean; status:string}>({setup:{},revision:'',ready:false,status:'Loading your saved setup…'});
+  const [state, setState] = useState<{setup:PortableSetup; revision:string; ready:boolean; suppressEcho:boolean; status:string}>({setup:{},revision:'',ready:false,suppressEcho:false,status:'Loading your saved setup…'});
   const actions = useRef<{save(patch:PortableSetup):Promise<void>;refresh():Promise<void>} | null>(null);
   useEffect(() => {
     let current = true;
@@ -17,9 +17,9 @@ export function useSharedAccountSetup(session: Session, profileIndex: number) {
     const deviceOnly = session.user.id === 'tiktaktv-device';
     const assertCurrent = () => { if (!current) throw new Error('Profile changed.'); };
     const status = (text:string) => { if (current) setState(previous=>({...previous,status:text})); };
-    const apply = (setup:PortableSetup, revision:string) => {
+    const apply = (setup:PortableSetup, revision:string, local=false) => {
       assertCurrent(); baseline=setup;
-      setState(previous=>previous.ready && previous.revision===revision ? {...previous,status:deviceOnly?'Saved on this device. Sign in to sync with your TV.':'Setup synced with your account.'} : {setup,revision,ready:true,status:deviceOnly?'Saved on this device. Sign in to sync with your TV.':'Setup synced with your account.'});
+      setState(previous=>previous.ready && previous.revision===revision ? {...previous,status:deviceOnly?'Saved on this device. Sign in to sync with your TV.':'Setup synced with your account.'} : {setup,revision,ready:true,suppressEcho:local && previous.ready,status:deviceOnly?'Saved on this device. Sign in to sync with your TV.':'Setup synced with your account.'});
     };
     const enqueue = (operation:()=>Promise<void>) => {
       const task=chain.catch(()=>{}).then(operation); chain=task; return task;
@@ -32,7 +32,7 @@ export function useSharedAccountSetup(session: Session, profileIndex: number) {
       assertCurrent();
       outbox={};
       await platform.storage.remove(key);
-      apply(document.setup,document.revision);
+      apply(document.setup,document.revision,true);
     }
     async function refresh() {
       assertCurrent();
@@ -42,7 +42,7 @@ export function useSharedAccountSetup(session: Session, profileIndex: number) {
       apply(document?.setup??{},document?.revision??'empty');
     }
     const fail = () => { status('Account sync unavailable. Your setup is kept on this browser; retry before switching devices.'); };
-    setState({setup:{},revision:'',ready:false,status:'Loading your saved setup…'});
+    setState({setup:{},revision:'',ready:false,suppressEcho:false,status:'Loading your saved setup…'});
     const started=enqueue(async()=>{
       outbox=portableSetup(await platform.storage.get(key)??{});
       await refresh();

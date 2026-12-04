@@ -264,6 +264,7 @@ function loadChannels(content, base) {
   const entries = parsePlaylist(content, base);
   if (!entries.length) throw new Error('No usable channel URLs were found in this playlist.');
   useChannels(entries);
+  if (base) portableLiveTvExtras.playlistUrl = mediaUrl(base).href;
   const header = content.split(/\r?\n/, 1)[0];
   const guide = /(?:x-tvg-url|url-tvg)="([^"]+)"/i.exec(header);
   if (guide) {
@@ -271,8 +272,8 @@ function loadChannels(content, base) {
   }
 }
 
-function useChannels(entries) {
-  portableLiveTvExtras = {};
+function useChannels(entries, restoring = false) {
+  if (!restoring) portableLiveTvExtras = {};
   cancelGuide();
   channels = entries;
   window.dispatchEvent(new Event('channelschanged'));
@@ -559,7 +560,9 @@ document.getElementById('previewCode').addEventListener('click', () => {
   }
 });
 
+let setupHydration = 0;
 function applySetup(setup) {
+  const hydration = ++setupHydration;
   if (setup.liveTv) {
     cancelGuide();
     portableLiveTvExtras = { ...setup.liveTv };
@@ -571,6 +574,7 @@ function applySetup(setup) {
     programs = setup.liveTv.programs;
     favorites = setup.liveTv.favorites;
     XtreamSetup.apply(setup.liveTv.xtream);
+    if (!guideUrl) guideUrl = XtreamSetup.guideUrl();
     CalendarSetup.apply(setup.liveTv.calendar);
     SportsHub.apply(setup.liveTv.sports);
     window.dispatchEvent(new Event('channelschanged'));
@@ -595,7 +599,23 @@ function applySetup(setup) {
   setupChanged();
   document.getElementById('guideProgress').textContent = programs.size ?
     'Saved guide · ready to watch' : channels.length ? 'Channels ready · add or update your guide' : 'Add a playlist to get started.';
-  setTimeout(refreshGuideInBackground, 500);
+  if (setup.liveTv && !channels.length && (setup.liveTv.xtream?.live || setup.liveTv.playlistUrl)) {
+    status.textContent = 'Loading your saved channels…';
+    Promise.resolve().then(async () => {
+      try {
+        let entries;
+        if (setup.liveTv.xtream?.live) entries = await XtreamSetup.savedChannels();
+        else {
+          const response = await fetch(mediaUrl(setup.liveTv.playlistUrl), {credentials:'omit',referrerPolicy:'no-referrer'});
+          if (!response.ok) throw new Error();
+          entries = parsePlaylist(await response.text(),response.url || setup.liveTv.playlistUrl);
+        }
+        if (hydration !== setupHydration) return;
+        useChannels(entries,true);
+        refreshGuideInBackground();
+      } catch { if (hydration === setupHydration) status.textContent = 'Could not load saved channels. Check your provider connection and retry.'; }
+    });
+  } else setTimeout(refreshGuideInBackground, 500);
 }
 
 applyCode.addEventListener('click', () => {
@@ -702,7 +722,11 @@ window.addEventListener('message', async event => {
     if (raw.liveTv) {
       // A matching browser cache can supply listings immediately. A different
       // playlist starts a fresh guide download without showing stale listings.
-      const sameChannels = JSON.stringify(raw.liveTv.channels) === JSON.stringify(channels.map(channel=>({...channel,url:channel.url.href})));
+      const sameSource = raw.liveTv.hydrateFromSources &&
+        JSON.stringify(raw.liveTv.xtream || null) === JSON.stringify(XtreamSetup.export()) &&
+        (raw.liveTv.playlistUrl || '') === (portableLiveTvExtras.playlistUrl || '');
+      const sameChannels = sameSource || JSON.stringify(raw.liveTv.channels) === JSON.stringify(channels.map(channel=>({...channel,url:channel.url.href})));
+      if (sameSource) raw.liveTv.channels = channels.map(channel=>({...channel,url:channel.url.href}));
       raw.liveTv.programs = sameChannels ? Array.from(programs) : [];
       raw.liveTv.guideUpdatedAt = sameChannels ? guideUpdatedAt : 0;
       raw.liveTv.guideSchema = sameChannels ? guideSchema : 0;

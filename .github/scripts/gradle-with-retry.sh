@@ -6,7 +6,7 @@ for tiktaktv_attempt in 1 2 3; do
   ./gradlew "$@" 2>&1 | tee "$tiktaktv_log"
   tiktaktv_result=${PIPESTATUS[0]}
   if (( tiktaktv_result == 0 )); then rm -f "$tiktaktv_log"; exit 0; fi
-  if (( tiktaktv_attempt == 3 )) || ! rg -q 'Received status code (429|502|503|504)|Remote host terminated the handshake|Could not GET.*timed out' "$tiktaktv_log"; then
+  if (( tiktaktv_attempt == 3 )) || ! grep -Eq 'Received status code (429|502|503|504)|Remote host terminated the handshake|Could not GET.*timed out' "$tiktaktv_log"; then
     rm -f "$tiktaktv_log"
     exit "$tiktaktv_result"
   fi

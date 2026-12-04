@@ -56,8 +56,8 @@ export function IptvView({ page, addons, collections, session, profileIndex, onI
   }, [page]);
   useEffect(() => { if (ready) sendAddons(); }, [addons, collections, ready]);
   useEffect(() => {
-    if (ready && shared.ready) frame.current?.contentWindow?.postMessage({type:"tiktaktv:account-setup",setup:shared.setup,revision:shared.revision},location.origin);
-  },[ready,shared.ready,shared.revision,shared.setup]);
+    if (ready && shared.ready && !shared.suppressEcho) frame.current?.contentWindow?.postMessage({type:"tiktaktv:account-setup",setup:shared.setup,revision:shared.revision},location.origin);
+  },[ready,shared.ready,shared.revision,shared.setup,shared.suppressEcho]);
   useEffect(() => {
     async function receive(event: MessageEvent) {
       if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;

@@ -234,5 +234,5 @@ window.XtreamSetup = (() => {
     if (login?.vod) showLibrary();
   });
   query.addEventListener('input', () => { if (providerItems.length) render(); });
-  return Object.freeze({ validate, apply, export: () => login });
+  return Object.freeze({ validate, apply, export: () => login, savedChannels: () => login?.live ? loadChannels(login) : Promise.resolve([]), guideUrl: () => login?.live ? endpoint(login, 'xmltv.php').href : '' });
 })();

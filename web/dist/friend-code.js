@@ -10,6 +10,13 @@ window.FriendCode = (() => {
     for (const section of sections) {
       if (selected.includes(section) && Object.hasOwn(setup, section)) {
         data[section] = setup[section];
+        if (section === 'liveTv') {
+          data.liveTv = { ...setup.liveTv };
+          if (data.liveTv.nativeSettings) data.liveTv.nativeSettings = Object.fromEntries(Object.entries(data.liveTv.nativeSettings).filter(([key]) =>
+            !['vpn_profiles_v1','device_settings_v1'].includes(key) && !['usenet_','tv_setting_v1_','mobile_setting_v1_','seek_thumbs_','subtitle_sync_'].some(prefix=>key.startsWith(prefix))));
+          if (data.liveTv.guideUrl) { data.liveTv.programs = []; delete data.liveTv.guideUpdatedAt; delete data.liveTv.guideSchema; }
+          if (data.liveTv.xtream || data.liveTv.playlistUrl) { data.liveTv.channels = []; data.liveTv.hydrateFromSources = true; }
+        }
       }
     }
     if (!Object.keys(data).length) throw new Error('Choose at least one category with setup data.');
