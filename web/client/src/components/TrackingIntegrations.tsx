@@ -91,7 +91,7 @@ function TrackingCard({ service, profileIndex, accountId, connection, ready, sav
   async function verify(value: TrackingConnection, current: number) {
     const username = await verifyTracking(service.id, value);
     if (generation.current !== current) return;
-    await save({ ...value, username, enabled: value.enabled !== false,
+    await save({ ...value, username, enabled: service.id === 'trakt' || value.enabled !== false,
       expires_at: value.expires_at || (service.id === 'anilist' ? trackingTokenExpiry(value.access_token || '') : undefined) }, current);
     if (generation.current !== current) return;
     setPairing(null);setMessage('Connected as ' + username + '. Import your lists and progress below.');
@@ -161,9 +161,9 @@ function TrackingCard({ service, profileIndex, accountId, connection, ready, sav
       <div><h3>{service.name}</h3><small>{connected ? connection.username || 'Connected' : 'Not connected'}</small></div>
       {connected && <Check size={18} aria-label="Connected" />}</header>
     {connected ? <>
-      <label className="tracking-switch"><input type="checkbox" checked={connection.enabled !== false} disabled={busy}
+      {service.id === 'trakt' ? <p>Scrobbling is on automatically while Trakt is connected.</p> : <label className="tracking-switch"><input type="checkbox" checked={connection.enabled !== false} disabled={busy}
         onChange={async event => { const current = ++generation.current;setBusy(true);try { await save({ ...connection, enabled: event.target.checked }, current); }
-          catch { setMessage('Could not save tracking preference.'); } finally { setBusy(false); } }} /> Save playback progress to {service.name}</label>
+          catch { setMessage('Could not save tracking preference.'); } finally { setBusy(false); } }} /> Save playback progress to {service.name}</label>}
       <div className="tracking-card-actions"><button className="secondary" disabled={busy} onClick={() => void sync()}><RefreshCw size={16} />Import lists &amp; progress</button>
         <button className="secondary" disabled={busy} onClick={async () => { const current = ++generation.current;setBusy(true);
           try { await save({}, current);setMessage('Disconnected from this profile.'); } catch { setMessage('Could not disconnect.'); } finally { setBusy(false); } }}><Unplug size={16} />Disconnect</button></div>

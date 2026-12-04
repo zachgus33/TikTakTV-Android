@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeTrackingRows, trackingTarget, sendTrackingProgress, trackingTokenExpiry } from '../src/lib/trackingServices.ts';
+import { decodeTrackingRows, trackingTarget, sendTrackingProgress, trackingTokenExpiry, connectionFor, shouldReportTracking } from '../src/lib/trackingServices.ts';
 import { integrationGateway } from '../../server/integrations.mjs';
 
 const request = body => new Request('http://localhost/api/integrations', { method: 'POST',
@@ -97,7 +97,7 @@ test('tracking imports retain exact IDs, episode coordinates and real resume run
   assert.equal(trackingTarget({ id: 'unknown-addon:99', name: 'Show', type: 'series' }), null);
 });
 test('disabled tracking never sends a playback write', async () => {
-  await sendTrackingProgress('trakt', { enabled: false }, { id: 'tt1234567', type: 'movie', name: 'Movie' }, undefined, 1000, 5000, false);
+  await sendTrackingProgress('simkl', { enabled: false }, { id: 'tt1234567', type: 'movie', name: 'Movie' }, undefined, 1000, 5000, false);
 });
 test('playback reports start, pause and completion as distinct scrobbles', async t => {
   const paths = [];
@@ -109,4 +109,23 @@ test('playback reports start, pause and completion as distinct scrobbles', async
   await sendTrackingProgress('trakt', { access_token: 'test' }, meta, undefined, 2000, 10000, false, {}, 'pause');
   await sendTrackingProgress('trakt', { access_token: 'test' }, meta, undefined, 10000, 10000, true);
   assert.deepEqual(paths, ['/scrobble/start', '/scrobble/pause', '/scrobble/stop']);
+});
+
+test('Trakt scrobbling is automatically active for connected existing and new accounts', async t => {
+  const connection=connectionFor([{provider:'tracking:trakt',credentialJson:{access_token:'token',enabled:false}}],'trakt');
+  assert.equal(connection.enabled,true);
+  const paths=[];
+  t.mock.method(globalThis,'fetch',async(_url,init)=>{paths.push(JSON.parse(init.body).path);return Response.json({data:{action:'start'}});});
+  await sendTrackingProgress('trakt',{access_token:'token',enabled:false},{id:'tt1160419',type:'movie',name:'Dune'},undefined,0,100000,false,{},'playing');
+  assert.deepEqual(paths,['/scrobble/start']);
+});
+test('pause and rapid resume are never swallowed by heartbeat throttling',()=>{
+  const start={at:10000,phase:'playing',position:0,completed:false};
+  const pause={at:11000,phase:'pause',position:500,completed:false};
+  const resume={at:11500,phase:'playing',position:500,completed:false};
+  assert.equal(shouldReportTracking(undefined,start),true);
+  assert.equal(shouldReportTracking(start,pause),true);
+  assert.equal(shouldReportTracking(pause,resume),true);
+  assert.equal(shouldReportTracking(resume,{...resume,at:12000,position:1000}),false);
+  assert.equal(shouldReportTracking(resume,{...resume,at:13000,completed:true}),true);
 });

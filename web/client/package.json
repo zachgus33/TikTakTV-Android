@@ -13,7 +13,8 @@
     "prebuild": "node scripts/sync-iptv.mjs",
     "predev": "node scripts/sync-iptv.mjs",
     "serve": "node ../server/dev.mjs",
-    "verify:setup": "node scripts/verify-shared-setup.cjs"
+    "verify:setup": "node scripts/verify-shared-setup.cjs",
+    "verify:tracking": "node scripts/verify-tracking-collections.cjs"
   },
   "dependencies": {
     "@mediabunny/ac3": "^1.54.0",

@@ -1866,7 +1866,7 @@ export function Player({
         : Number.isFinite(element.duration)
           ? element.duration * 1000
           : durationRef.current * 1000;
-      if (position > 0 || ended) reportRef.current(position, total, ended, phase);
+      if (total > 0 && (position > 0 || ended || phase === 'playing')) reportRef.current(position, total, ended, phase);
     };
     // Every 15s while playing, plus the moments a position actually matters.
     const timer = window.setInterval(() => {
@@ -1895,6 +1895,15 @@ export function Player({
       report(engineRef.current ? false : element.ended);
     };
   }, [nativePlayer, relay.pending]);
+
+  useEffect(() => {
+    if (nativePlayer || relay.pending || !duration) return;
+    const engine = engineRef.current;
+    const element = videoRef.current;
+    const position = (engine ? engine.currentTime : element?.currentTime || currentTimeRef.current) * 1000;
+    const running = engine ? !engine.paused : playing;
+    if (running || position > 0) reportRef.current(position, duration * 1000, false, running ? 'playing' : 'pause');
+  }, [nativePlayer, relay.pending, playing, duration]);
 
   /**
    * The subtitle tracks worth offering.

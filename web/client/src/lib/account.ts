@@ -950,6 +950,7 @@ export async function loadCollections(
       const value = entry as Record<string, unknown>;
       const folders = Array.isArray(value.folders) ? value.folders : [];
       return {
+        ...value,
         id: String(value.id ?? ""),
         title: String(value.title ?? "Collection"),
         backdropImageUrl: value.backdropImageUrl
@@ -970,6 +971,7 @@ export async function loadCollections(
             : [];
           const sources = modern.length ? modern : legacy;
           return {
+            ...folder,
             id: String(folder.id ?? ""),
             title: String(folder.title ?? "Folder"),
             coverImageUrl: folder.coverImageUrl
@@ -983,6 +985,7 @@ export async function loadCollections(
             catalogSources: sources.map((source) => {
               const entry = source as Record<string, unknown>;
               return {
+                ...entry,
                 // Nuvio omits this for addon sources and sets it to "tmdb" or
                 // "trakt" otherwise. Dropping it made every TMDB and Trakt
                 // source look like an addon source with a blank addonId, which
@@ -1388,4 +1391,14 @@ export function saveSharedAccountSetup(profileIndex: number, patch: PortableSetu
   });
   sharedSetupQueue = operation;
   return operation;
+}
+
+export async function saveCollections(profileIndex:number,collections:Collection[]):Promise<Collection[]> {
+  const expected=activeSession;
+  if(!expected)throw new Error("Sign in first.");
+  await saveSharedAccountSetup(profileIndex,{collections});
+  if(activeSession!==expected)throw new Error("Account changed before collections could be saved.");
+  await rpc("sync_push_collections",{p_profile_id:profileIndex,p_collections_json:collections,p_origin_client_id:CLIENT_ID});
+  if(activeSession!==expected)throw new Error("Account changed while saving collections.");
+  return loadCollections(profileIndex);
 }

@@ -4,10 +4,17 @@ const fs=require('node:fs');const path=require('node:path');
 const artifacts=process.env.TIKTAKTV_BROWSER_ARTIFACTS || '/tmp/tiktaktv-shared-setup';fs.mkdirSync(artifacts,{recursive:true});const assert=require('node:assert/strict');
 const base=process.env.TIKTAKTV_TEST_URL || 'http://127.0.0.1:8000', backend='https://account.fixture.invalid';
 const manifest={id:'fixture.addon',name:'Configured AIO',version:'1.0.0',resources:['stream'],types:['movie'],catalogs:[]};
-const state=new Map();let failWrites=false;let providerUrl='';
+const state=new Map();let failWrites=false;let failProgressWrites=false;let providerUrl='';let mediaFile='';let fixtureMeta=null;
 const provider=http.createServer((request,response)=>{
  response.setHeader('Access-Control-Allow-Origin','*');
  const url=new URL(request.url,'http://fixture');
+ if(mediaFile && url.pathname==='/movie.mp4'){
+  const bytes=fs.readFileSync(mediaFile);const range=/bytes=(\d+)-(\d*)/.exec(request.headers.range||'');
+  const start=range?Number(range[1]):0,end=range&&range[2]?Math.min(Number(range[2]),bytes.length-1):bytes.length-1;
+  const headers={'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes'};
+  if(range)headers['Content-Range']='bytes '+start+'-'+end+'/'+bytes.length;
+  response.writeHead(range?206:200,headers).end(request.method==='HEAD'?undefined:bytes.subarray(start,end+1));return;
+ }
  if(url.pathname==='/xmltv.php'){
   const stamp=value=>new Date(value).toISOString().replace(/[-:T]/g,'').slice(0,14)+' +0000';
   const xml='<tv><channel id="provider.sports"><display-name>Provider Sports</display-name></channel><programme start="'+stamp(Date.now()-3600000)+'" stop="'+stamp(Date.now()+3600000)+'" channel="provider.sports"><title>Fixture sports programme</title></programme></tv>';
@@ -20,6 +27,7 @@ function store(owner){if(!state.has(owner))state.set(owner,{blobs:{},addons:[],c
 async function context(browser,owner,options={}){const c=await browser.newContext({viewport:{width:1365,height:900},serviceWorkers:'block',...options});
 await c.route(backend+'/**',async r=>{const path=new URL(r.request().url()).pathname;const data=r.request().postDataJSON()||{};const s=store(owner);let value=[];
 if(path.startsWith('/auth/'))value={access_token:'fixture-access-'+owner,refresh_token:'fixture-refresh-'+owner,user:{id:owner,email:owner+'@fixture.test'}};
+else if(path.endsWith('sync_push_watch_progress')&&failProgressWrites)return r.fulfill({status:503,json:{message:'Progress fixture offline'}});
 else if(path.endsWith('get_sync_owner'))value=owner;
 else if(path.endsWith('sync_pull_profiles'))value=[{id:owner+'-1',user_id:owner,profile_index:1,name:'Main profile',avatar_color_hex:'#89b7ed'},{id:owner+'-2',user_id:owner,profile_index:2,name:'Second profile'}];
 else if(path.endsWith('sync_pull_profile_settings_blob'))value=s.blobs[data.p_profile_id+':'+data.p_platform]?[{settings_json:s.blobs[data.p_profile_id+':'+data.p_platform]}]:[];
@@ -37,7 +45,13 @@ if(owner==='bob')await c.addInitScript(()=>{
  const request=indexedDB.open('tiktaktv',1);request.onupgradeneeded=()=>request.result.createObjectStore('setup');
  request.onsuccess=()=>{const tx=request.result.transaction('setup','readwrite');tx.objectStore('setup').put({torbox:{apiKey:'another-accounts-private-key'}},'current');tx.oncomplete=()=>request.result.close();};
 });
-await c.route('https://addon.fixture.invalid/**',r=>r.fulfill({json:manifest}));
+await c.route('https://addon.fixture.invalid/**',r=>{
+ const path=new URL(r.request().url()).pathname;
+ if(path.endsWith('manifest.json'))return r.fulfill({json:manifest});
+ if(path.includes('/catalog/'))return r.fulfill({json:{metas:fixtureMeta?[fixtureMeta]:[]}});
+ if(path.includes('/meta/'))return r.fulfill({json:{meta:fixtureMeta}});
+ return r.fulfill({json:{streams:[{name:'Tracking fixture stream',url:providerUrl+'/movie.mp4'}]}});
+});
 return c;}
 async function login(c){const p=await c.newPage();p.on('pageerror',e=>console.error('PAGEERROR',e.stack));await p.goto(base);
 const check=p.locator('.check-row input');if(!await check.isChecked())await p.locator('.check-row').click();
@@ -48,7 +62,9 @@ await p.getByText('Setup synced with your account.',{exact:false}).waitFor();ret
 function doc(owner){return JSON.parse(store(owner).blobs['1:tv'].features.tiktaktv_shared_setup.document.value)}
 function nativeWrite(owner,patch){const s=store(owner);const blob=s.blobs['1:tv']||{version:3,features:{}};const old=blob.features.tiktaktv_shared_setup?JSON.parse(blob.features.tiktaktv_shared_setup.document.value).setup:{};blob.features.tiktaktv_shared_setup={document:{type:'string',value:JSON.stringify({version:1,ownerId:owner,revision:'native-'+Date.now(),setup:{...old,...patch}})}};s.blobs['1:tv']=blob;}
 async function importCode(p,setup){const f=p.frameLocator('iframe');await f.locator('#friendCode').fill('TTTV1.'+Buffer.from(JSON.stringify(setup)).toString('base64url'));await f.locator('#previewCode').click();await f.locator('#applyCode').click();}
-(async()=>{await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));providerUrl='http://127.0.0.1:'+provider.address().port;const chrome=await chromium.launch(),fox=await firefox.launch();try{
+async function runFixture(check){await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));providerUrl='http://127.0.0.1:'+provider.address().port;const chrome=await chromium.launch(),fox=await firefox.launch();try{await check({chrome,fox,context,login,store,nativeWrite,doc,importCode,manifest,artifacts,providerUrl});
+}finally{await chrome.close();await fox.close();await new Promise(resolve=>provider.close(resolve));}}
+async function verifySetup({chrome,fox,providerUrl}){
 const a=await context(chrome,'alice'),b=await context(fox,'alice'),other=await context(chrome,'bob');
 store('alice').blobs['1:tv']={version:3,features:{player_settings:{keep:{type:'boolean',value:true}}}};
 const p=await login(a);
@@ -66,4 +82,6 @@ failWrites=true;await importCode(p,{torbox:{apiKey:'offline-key'}});await p.getB
 const phone=await context(chrome,'alice',devices['Pixel 7']);const mobile=await login(phone);assert.equal(await mobile.frameLocator('iframe').locator('#torboxKey').inputValue(),'offline-key');assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await mobile.screenshot({path:path.join(artifacts,'shared-account-phone.png')});await phone.close();
 await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});console.log('PASS Chromium -> independent Firefox account restore; native-format -> web restore; account isolation; mobile restore; provider-channel and guide rebuild; retained TV settings; failed save persists across reload and retries.');
 await a.close();await b.close();await other.close();
-}finally{await chrome.close();await fox.close();await new Promise(resolve=>provider.close(resolve));}})().catch(e=>{console.error(e);process.exitCode=1;});
+}
+if(require.main===module)runFixture(verifySetup).catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={runFixture,setMediaFile:value=>{mediaFile=value;},setFixtureMeta:value=>{fixtureMeta=value;},setProgressFailure:value=>{failProgressWrites=value;}};

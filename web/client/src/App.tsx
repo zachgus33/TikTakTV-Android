@@ -1,6 +1,7 @@
+import { CollectionsManager } from "./components/CollectionsManager";
 import { startDeviceSession, updateTrackingConnection } from "./lib/account";
 import { TrackingIntegrations } from "./components/TrackingIntegrations";
-import { TRACKERS, connectionFor, sendTrackingProgress, integrationRequest, type TrackingImport } from "./lib/trackingServices";
+import { TRACKERS, connectionFor, sendTrackingProgress, shouldReportTracking, integrationRequest, type TrackingImport } from "./lib/trackingServices";
 import { tmdbIdForMeta } from "./lib/metadataEnrichment";
 import { IptvView } from "./components/IptvView";
 import { ProfileGate } from "./components/ProfileGate";
@@ -452,6 +453,7 @@ export function App() {
   const progressRef = useRef(progress);
   progressRef.current = progress;
   const [recentMetadata, setRecentMetadata] = useState<Meta[]>([]);
+  const trackingWrites = useRef(new Map<string, Promise<void>>());
   const trackingReports = useRef(new Map<string, { at: number; completed: boolean; phase: string; position: number }>());
   const [settingsBlob, setSettingsBlob] = useState<SettingsBlob | null>(null);
   // Every settings RPC replaces the complete platform blob. Keep optimistic
@@ -676,6 +678,7 @@ export function App() {
     resumeMs?: number;
   } | null>(null);
   useEffect(() => { trackingReports.current.clear(); }, [playback?.meta.id, playback?.video?.id]);
+  const trackingPlaybackSession = useMemo(() => crypto.randomUUID(), [profile?.profileIndex, playback?.meta.id, playback?.video?.id]);
   /**
    * The other releases of whatever is playing, for the player's own picker.
    *
@@ -1819,6 +1822,7 @@ export function App() {
   ) {
     if (!profile) return;
     const profileIndex = profile.profileIndex;
+    if (activeProfileIndexRef.current !== profileIndex) return;
     const generation = profileGeneration.current;
     const identity = {
       contentId: current.meta.id,
@@ -1827,6 +1831,36 @@ export function App() {
       season: current.video?.season,
       episode: current.video?.episode,
     };
+    const complete = isComplete(positionMs, durationMs, ended);
+    for (const service of TRACKERS) {
+      const connection = connectionFor(providerCredentials, service.id);
+      if (!(connection.access_token || connection.api_key) || connection.enabled === false) continue;
+      const key = [profileIndex, service.id, trackingPlaybackSession, identity.videoId].join(':');
+      const prior = trackingReports.current.get(key);
+      const nextReport = { at: Date.now(), completed: complete, phase, position: positionMs };
+      if (!shouldReportTracking(prior, nextReport)) continue;
+      trackingReports.current.set(key, nextReport);
+      const queueKey = [profileIndex, service.id].join(':');
+      const write = (trackingWrites.current.get(queueKey) || Promise.resolve()).catch(() => undefined).then(async () => {
+        if (generation !== profileGeneration.current || activeProfileIndexRef.current !== profileIndex) return;
+        const ids = service.id === 'publicmetadb'
+          ? { tmdb: Number(await tmdbIdForMeta(current.meta, metadataEnrichment.tmdb)) || undefined }
+          : {};
+        let active = connection;
+        if (active.expires_at && active.expires_at < Date.now() + 60000) {
+          active = (await integrationRequest({ action: 'refresh', provider: service.id, connection: active })).connection;
+          if (generation !== profileGeneration.current) return;
+          const rows = await updateTrackingConnection(profileIndex, service.id, active);
+          if (generation === profileGeneration.current) setProviderCredentials(rows);
+        }
+        await sendTrackingProgress(service.id, active, current.meta, current.video, positionMs, durationMs, ended, ids, phase);
+      });
+      trackingWrites.current.set(queueKey, write);
+      void write.catch(error => {
+        if (trackingReports.current.get(key) === nextReport) trackingReports.current.delete(key);
+        if (generation === profileGeneration.current) setMessage(service.name + ' tracking: ' + (error instanceof Error ? error.message : 'Could not sync progress.'));
+      }).finally(() => { if (trackingWrites.current.get(queueKey) === write) trackingWrites.current.delete(queueKey); });
+    }
     const rows = progressRef.current;
     void pushProgress(
       profileIndex,
@@ -1843,32 +1877,6 @@ export function App() {
           activeProfileIndexRef.current !== profileIndex
         )
           return;
-        const complete = isComplete(positionMs, durationMs, ended);
-        for (const service of TRACKERS) {
-          const connection = connectionFor(providerCredentials, service.id);
-          if (!(connection.access_token || connection.api_key) || connection.enabled === false) continue;
-          const key = [profileIndex, service.id, identity.videoId].join(':');
-          const prior = trackingReports.current.get(key);
-          if (prior?.completed || (!complete && prior && (phase === 'playing' && Date.now() - prior.at < 60000 ||
-            phase === prior.phase && Math.abs(positionMs - prior.position) < 1000 && Date.now() - prior.at < 2000))) continue;
-          trackingReports.current.set(key, { at: Date.now(), completed: complete, phase, position: positionMs });
-          void (async () => {
-            const ids = service.id === 'publicmetadb'
-              ? { tmdb: Number(await tmdbIdForMeta(current.meta, metadataEnrichment.tmdb)) || undefined }
-              : {};
-            let active = connection;
-            if (active.expires_at && active.expires_at < Date.now() + 60000) {
-              active = (await integrationRequest({ action: 'refresh', provider: service.id, connection: active })).connection;
-              if (generation !== profileGeneration.current) return;
-              const rows = await updateTrackingConnection(profileIndex, service.id, active);
-              if (generation === profileGeneration.current) setProviderCredentials(rows);
-            }
-            await sendTrackingProgress(service.id, active, current.meta, current.video, positionMs, durationMs, ended, ids, phase);
-          })().catch(error => {
-            trackingReports.current.delete(key);
-            if (generation === profileGeneration.current) setMessage(service.name + ' tracking: ' + (error instanceof Error ? error.message : 'Could not sync progress.'));
-          });
-        }
         setRecentMetadata(items => items.some(item => item.id === current.meta.id)
           ? items.map(item => item.id === current.meta.id ? current.meta : item)
           : [current.meta, ...items]);
@@ -2722,6 +2730,8 @@ export function App() {
           />
         ) : (
           <SettingsPage
+            collections={collections}
+            onCollectionsSaved={rows => { if (activeProfileIndexRef.current === profile?.profileIndex) setCollections(rows); }}
             onLiveSettings={() => setActive("tvsettings")}
             addons={addons}
             addonRows={addonRows}
@@ -4660,6 +4670,8 @@ function IntegrationCredentialField({
 }
 
 function SettingsPage({
+  collections,
+  onCollectionsSaved,
   onLiveSettings,
   addons,
   addonRows,
@@ -4699,6 +4711,8 @@ function SettingsPage({
   onExternalPlayer,
   onSignOut,
 }: {
+  collections: Collection[];
+  onCollectionsSaved(rows:Collection[]):void;
   onLiveSettings(): void;
   addons: InstalledAddon[];
   addonRows: AddonRow[];
@@ -4980,6 +4994,9 @@ function SettingsPage({
             onRefresh={onRefreshAddons}
           />
         </div>
+      </div>
+      <div className="setting-card settings-category-card" hidden={category !== "addons"}>
+        <CollectionsManager profileIndex={profile?.profileIndex ?? 1} collections={collections} onSaved={onCollectionsSaved}/>
       </div>
       <div
         className={`setting-card integrations-card settings-category-card${

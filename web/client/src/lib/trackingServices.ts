@@ -24,7 +24,8 @@ export function trackingTokenExpiry(token: string): number | undefined {
 }
 
 export function connectionFor(rows: ProviderCredentialRow[], id: TrackerId): TrackingConnection {
-  return rows.find(row => row.provider === 'tracking:' + id)?.credentialJson || {};
+  const connection = rows.find(row => row.provider === 'tracking:' + id)?.credentialJson || {};
+  return id === 'trakt' && connection.access_token ? { ...connection, enabled: true } : connection;
 }
 export class TrackingError extends Error {
   status: number;
@@ -177,7 +178,7 @@ export async function sendTrackingProgress(id: TrackerId, connection: TrackingCo
   positionMs: number, durationMs: number, ended: boolean, resolvedIds: Json = {}, phase: 'playing' | 'pause' = 'pause'): Promise<void> {
   const target = trackingTarget(meta, video);
   if (target) target.ids = { ...target.ids, ...Object.fromEntries(Object.entries(resolvedIds).filter(([,value]) => value)) };
-  if (!target || !durationMs || connection.enabled === false) return;
+  if (!target || !durationMs || id !== 'trakt' && connection.enabled === false) return;
   const completed = ended || positionMs / durationMs >= .9;
   if (id === 'anilist') {
     if (!target.ids.anilist || !video?.episode || !completed) return;
@@ -198,4 +199,14 @@ export async function sendTrackingProgress(id: TrackerId, connection: TrackingCo
   const body = meta.type === 'movie' ? { movie: title } : { show: title, episode: { season: video!.season, number: video!.episode } };
   await trackingRequest(id, connection, '/scrobble/' + (completed ? 'stop' : phase === 'playing' ? 'start' : 'pause'), 'POST',
     { ...body, progress: Math.min(100, Math.max(0, positionMs / durationMs * 100)) });
+}
+
+export type TrackingReport = { at: number; completed: boolean; phase: string; position: number };
+/** Heartbeats can be throttled; transitions must reach the tracker immediately. */
+export function shouldReportTracking(prior: TrackingReport | undefined, next: TrackingReport): boolean {
+  if (!prior) return true;
+  if (prior.completed) return false;
+  if (next.completed || next.phase !== prior.phase) return true;
+  if (next.phase === 'playing' && next.at - prior.at < 60_000) return false;
+  return Math.abs(next.position - prior.position) >= 1000 || next.at - prior.at >= 2000;
 }
