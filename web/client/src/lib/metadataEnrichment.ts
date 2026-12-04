@@ -39,7 +39,12 @@ const isSeries = (type: string) => /series|show|tv/i.test(type);
 
 const cache = new Map<string, Promise<unknown>>();
 async function fetchJsonWithTimeout(url: string, timeoutMs = 8_000): Promise<unknown> {
-  const response = await platform.request(url, { timeoutMs });
+  const target = new URL(url);
+  const key = target.searchParams.get("api_key") || "";
+  const bearer = target.hostname === "api.themoviedb.org" && key.includes(".");
+  if (bearer) target.searchParams.delete("api_key");
+  const response = await platform.request(target.href, { timeoutMs,
+    headers: bearer ? { Authorization: "Bearer " + key } : undefined });
   if (!response.ok)
     throw new Error(`Metadata provider returned ${response.status}`);
   return JSON.parse(response.body);
@@ -543,12 +548,11 @@ const MDBLIST_TIMEOUT_MS = 3_000;
 const MDBLIST_TTL_MS = 24 * 60 * 60 * 1000;
 /** One timeout is bad luck. Two in a row is a provider that is not answering. */
 const MDBLIST_FAILURES_BEFORE_BACKOFF = 2;
-let mdbListFailures = 0;
-let mdbListFailedUntil = 0;
+const mdbListBackoff = new Map<string, { failures: number; until: number }>();
 
 type CachedRatings = { at: number; ratings: ExternalRating[] };
 
-const ratingsKey = (media: string, imdb: string) => `mdblist:${media}:${imdb}`;
+const ratingsKey = (media: string, imdb: string) => `mdblist:v2:${media}:${imdb}`;
 
 async function storedRatings(key: string): Promise<ExternalRating[] | null> {
   try {
@@ -578,7 +582,13 @@ async function enrichMdbList(
     trace?.start("Enrich: MDBList ratings", "stored, within the day")();
     return mergeRatings(meta, kept, config.providers);
   }
-  if (Date.now() < mdbListFailedUntil) {
+  let backoff = mdbListBackoff.get(config.apiKey);
+  if (!backoff) {
+    backoff = { failures: 0, until: 0 };
+    mdbListBackoff.set(config.apiKey, backoff);
+    if (mdbListBackoff.size > 16) mdbListBackoff.delete(mdbListBackoff.keys().next().value!);
+  }
+  if (Date.now() < backoff.until) {
     trace?.start("Enrich: MDBList ratings", "skipped, recent failure")("cancelled");
     return meta;
   }
@@ -592,14 +602,14 @@ async function enrichMdbList(
   let payload: unknown;
   try {
     payload = await cachedJson(url.toString(), trace, MDBLIST_TIMEOUT_MS);
-    mdbListFailures = 0;
+    backoff.failures = 0;backoff.until = 0;
   } catch (error) {
-    mdbListFailures += 1;
-    if (mdbListFailures >= MDBLIST_FAILURES_BEFORE_BACKOFF)
-      mdbListFailedUntil = Date.now() + MDBLIST_BACKOFF_MS;
+    backoff.failures += 1;
+    if (backoff.failures >= MDBLIST_FAILURES_BEFORE_BACKOFF)
+      backoff.until = Date.now() + MDBLIST_BACKOFF_MS;
     throw error;
   }
-  const fetched = mdbListRatings(payload, config.providers);
+  const fetched = mdbListRatings(payload, [...new Set(Object.values(MDBLIST_PROVIDER_ALIASES))]);
   if (!fetched.length) return meta;
   // Stored before merging, so what is kept is the provider's answer rather
   // than this title's blend of it with whatever the addon supplied.
@@ -621,7 +631,7 @@ async function enrichMdbList(
 function mergeRatings(
   meta: Meta,
   fetched: ExternalRating[],
-  _providers: string[],
+  providers: string[],
 ): Meta {
   // Preserve any addon-supplied providers that MDBList did not return while
   // allowing the explicitly enabled MDBList providers to be authoritative.
@@ -631,7 +641,8 @@ function mergeRatings(
       rating,
     ]),
   );
-  for (const rating of fetched) merged.set(rating.source, rating);
+  const enabled = new Set(providers.map(mdbListProvider));
+  for (const rating of fetched) if (enabled.has(mdbListProvider(rating.source))) merged.set(rating.source, rating);
   return { ...meta, externalRatings: [...merged.values()] };
 }
 

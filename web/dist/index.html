@@ -14,6 +14,11 @@
 <script defer src="guide-loader.js"></script>
 <script defer src="player.js"></script>
 <script defer src="catalog.js"></script>
+<script defer src="sports-catalog.js"></script>
+<script defer src="sports-matching.js"></script>
+<script defer src="sports.js"></script>
+<script defer src="sports-details.js"></script>
+<script defer src="sports-follows.js"></script>
 <script defer src="multiview.js"></script>
 <script defer src="xtream.js"></script>
 <script defer src="calendar.js"></script>
@@ -27,6 +32,7 @@
 <a href="#live" data-route="live"><span aria-hidden="true">▣</span> Live TV</a>
 <a href="#demand" data-route="demand"><span aria-hidden="true">▶</span> On Demand</a>
 <a href="#calendar" data-route="calendar"><span aria-hidden="true">◷</span> Calendar</a>
+<a href="#sports" data-route="sports"><span aria-hidden="true">🏆</span> Sports</a>
 <a href="#multiview" data-route="multiview"><span aria-hidden="true">▦</span> Multiview</a>
 <a href="#settings" data-route="settings"><span aria-hidden="true">⚙</span> Settings</a>
 </nav>
@@ -50,6 +56,7 @@
 <video id="video" playsinline preload="none" aria-label="Stream player"></video>
 </div>
 </div>
+<nav class="liveTabs" aria-label="Live TV"><a href="#live" aria-current="page">TV guide</a><a href="#sports">Sports</a><a href="#multiview">Multiview</a></nav>
 <div class="guideBody">
 <section class="channels" aria-labelledby="channels">
 <h2 id="channels">Channels</h2>
@@ -137,6 +144,34 @@
 </details>
 </section>
 </div>
+<section class="setup sportsPage" data-screen="sports" aria-labelledby="sportsHeading" hidden>
+<div class="sectionBar"><h1 id="sportsHeading">Sports</h1><div class="sportsActions">
+<button id="sportsFollows" type="button">Follow teams &amp; leagues</button>
+<button id="sportsTables" type="button">Tables</button><button id="sportsRefresh" type="button">Refresh</button><a href="#multiview">Multiview</a></div></div>
+<nav class="liveTabs" aria-label="Live TV"><a href="#live">TV guide</a><a href="#sports" aria-current="page">Sports</a><a href="#multiview">Multiview</a></nav>
+<nav id="sportsViewShortcuts" class="sportsShortcuts" aria-label="Sports view"></nav>
+<nav id="sportsDayShortcuts" class="sportsShortcuts" aria-label="Game day"></nav>
+<nav id="sportsSportShortcuts" class="sportsShortcuts sportsSportStrip" aria-label="Sport"></nav>
+<div class="sportsFilters">
+<label for="sportsView">View<select id="sportsView"><option value="all">All events</option><option value="my">My Sports</option><option value="live">Live now</option></select></label>
+<label for="sportsFilter">Sport<select id="sportsFilter"><option value="all">All sports</option></select></label>
+<label for="sportsDate">Date<input id="sportsDate" type="date"></label>
+<label for="sportsSearch">Search<input id="sportsSearch" type="search" placeholder="Team, league or event"></label></div>
+<p id="sportsStatus" role="status">Scores and schedules load when you open Sports.</p>
+<div id="sportsEvents" class="sportsEventsList"></div><button id="sportsMore" type="button" hidden>Show more events</button>
+</section>
+<dialog id="sportsGame"><button id="sportsGameClose" type="button" class="dialogClose">Close event</button><div id="sportsGameBody"></div></dialog>
+<dialog id="sportsTablesDialog"><div class="sectionBar"><h2>League tables</h2><button id="sportsTablesClose" type="button">Close tables</button></div>
+<label for="sportsTablesLeague">League<select id="sportsTablesLeague"></select></label><p id="sportsTablesStatus" role="status"></p><div id="sportsTableBody"></div></dialog>
+<dialog id="sportsFollowDialog">
+<div class="sectionBar"><h2>Follow teams &amp; leagues</h2><button id="sportsFollowClose" type="button">Done</button></div>
+<div class="sportsFollowSports" id="sportsFollowSports"></div>
+<label for="sportsLeagueSearch">Find a league<input id="sportsLeagueSearch" type="search" placeholder="League or sport"></label>
+<div id="sportsLeagueChoices"></div>
+<label for="sportsTeamLeague">Team league<select id="sportsTeamLeague"></select></label>
+<label for="sportsTeamSearch">Find a team<input id="sportsTeamSearch" type="search" placeholder="Team name"></label>
+<p id="sportsTeamStatus" role="status"></p><div id="sportsTeamChoices"></div>
+</dialog>
 <section class="setup" data-screen="multiview" aria-labelledby="multiview" hidden>
 <div class="sectionBar"><h2 id="multiview">Multiview</h2>
 <button id="addPane" type="button" disabled>Add screen</button></div>

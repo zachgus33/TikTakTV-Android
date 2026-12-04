@@ -1,3 +1,4 @@
+import { useMediaRelay } from "../lib/mediaRelay";
 import type Hls from "hls.js";
 import { Select } from "./Select";
 import {
@@ -37,6 +38,7 @@ import {
   shouldUseRemuxFallback,
 } from "../lib/playback";
 import { MediabunnyPlayer } from "../lib/mediabunnyPlayer";
+import { needsCompatibleAudio, probeAudioCodecs } from '../lib/mediaAudio';
 import { NativeMkvPlayer } from "../lib/nativeMkvPlayer";
 import {
   browserColor,
@@ -346,7 +348,7 @@ export type PlayerProps = {
   watchIndex?: WatchIndex;
   mode?: ExternalPlayerMode;
   onPlayEpisode?(next: Video): void;
-  onProgress(positionMs: number, durationMs: number, ended: boolean): void;
+  onProgress(positionMs: number, durationMs: number, ended: boolean, phase?: 'playing' | 'pause'): void;
   onNativeProgressSnapshot?(
     positionMs: number,
     durationMs: number,
@@ -426,6 +428,8 @@ export function Player({
   const [remuxActive, setRemuxActive] = useState(false);
   /** True while the decoding player owns playback, and the canvas is shown. */
   const [decoding, setDecoding] = useState(false);
+  const [recoverAudio, setRecoverAudio] = useState(false);
+  const recoveryStart = useRef<number | null>(null);
   const [warning, setWarning] = useState("");
   useEffect(() => {
     if (!warning) return;
@@ -439,6 +443,8 @@ export function Player({
   /** The source whose resume point has already been honoured. */
   const resumedFor = useRef<string | undefined>(undefined);
   const [duration, setDuration] = useState(0);
+  const durationRef = useRef(0);
+  durationRef.current = duration;
   const [seekPreview, setSeekPreview] = useState<number | null>(null);
   const seekPreviewRef = useRef<number | null>(null);
   const [seekThumbnail, setSeekThumbnail] = useState<{
@@ -624,14 +630,17 @@ export function Player({
   // overwritten by the first VO setup. Apply the selected mode once more when
   // the native state reports its first frame, exactly once per opened stream.
   const nativePictureModeReadyRef = useRef(false);
-  const url = stream.url;
+  const relay = useMediaRelay(stream, !!nativePlayer);
+  const url = relay.url;
   // A different stream is a different host: it deserves the attempt this one
   // used up, and none of the last one's explanation.
   useEffect(() => {
     setNativeRefused(false);
+    setRecoverAudio(false);
+    recoveryStart.current = null;
     setNotice("");
   }, [url]);
-  const externalUrl = stream.externalUrl || url;
+  const externalUrl = stream.externalUrl || stream.url;
   useEffect(() => {
     thumbnailRequestRef.current += 1;
     thumbnailBucketRef.current = -1;
@@ -872,6 +881,7 @@ export function Player({
       if (engine.paused) await engine.play();
       else engine.pause();
       setPlaying(!engine.paused);
+      reportRef.current(engine.currentTime * 1000, engine.duration * 1000, false, engine.paused ? 'pause' : 'playing');
       return;
     }
     const element = videoRef.current;
@@ -1272,7 +1282,7 @@ export function Player({
   ]);
 
   useEffect(() => {
-    if (nativePlayer) return;
+    if (nativePlayer || relay.pending) return;
     const element = videoRef.current;
     if (!element || !url) {
       // Before the early return, not after it: a chosen source with no browser
@@ -1285,6 +1295,7 @@ export function Player({
       return;
     }
     let disposed = false;
+    const audioProbe = new AbortController();
     setSwitching(false);
     setNextDismissed(false);
     setError("");
@@ -1480,6 +1491,7 @@ export function Player({
 
     const cleanup = () => {
       disposed = true;
+      audioProbe.abort();
       setRemuxActive(false);
       window.clearTimeout(hideTimer.current);
       element.removeEventListener("playing", onPlaying);
@@ -1578,7 +1590,10 @@ export function Player({
       });
       return () => { cleanup(); remux.stop(); };
     }
-    if (shouldUseRemuxFallback(url, sourceText)) {
+    const compatibleDecoder = typeof VideoDecoder !== "undefined" &&
+      (typeof AudioDecoder !== "undefined" || !!relay.audioUrl);
+    if (shouldUseRemuxFallback(url, sourceText) ||
+        (!isHls && compatibleDecoder && (recoverAudio || riskyAudio || /\.mkv(?:$|[?#\s])/i.test(url)))) {
       const canvas = canvasRef.current;
       if (!canvas) return cleanup;
       setRemuxActive(true);
@@ -1604,7 +1619,8 @@ export function Player({
         },
         {
           requestHeaders: stream.behaviorHints?.proxyHeaders?.request,
-          startPositionSeconds: startPositionMs / 1000,
+          audioPcmUrl: relay.audioUrl,
+          startPositionSeconds: recoveryStart.current ?? startPositionMs / 1000,
           // A file's first audio track is not its main one. Without this a
           // release that happens to list French first plays French.
           preferredLanguages: languageTargets(
@@ -1623,7 +1639,10 @@ export function Player({
             if (total) setDuration(total);
           },
           onEnded: () => {
-            if (!disposed) setPlaying(false);
+            if (!disposed) {
+              setPlaying(false);
+              reportRef.current(engine.currentTime * 1000, engine.duration * 1000, true, 'pause');
+            }
           },
         },
       );
@@ -1695,9 +1714,22 @@ export function Player({
     // Chromium reports no error for an audio codec it cannot decode; it just
     // plays silence. Sample the decoded-byte counters once playback is under
     // way and say so plainly.
+    if (!isHls && compatibleDecoder && !recoverAudio) {
+      void probeAudioCodecs(url, audioProbe.signal, stream.behaviorHints?.proxyHeaders?.request).then(codecs => {
+        if (disposed || !needsCompatibleAudio(codecs)) return;
+        recoveryStart.current = element.currentTime;
+        setRecoverAudio(true);
+      }).catch(() => {});
+    }
     audioWatch = window.setInterval(() => {
       if (element.paused || element.currentTime < 1.5) return;
       if (audioIsSilent(element)) {
+        if (!isHls && compatibleDecoder && !recoverAudio) {
+          recoveryStart.current = element.currentTime;
+          setRecoverAudio(true);
+          window.clearInterval(audioWatch);
+          return;
+        }
         setWarning(
           verdict.reason ||
             "No audio track could be decoded by this browser. Try an external player.",
@@ -1770,7 +1802,7 @@ export function Player({
     return cleanup;
     // Volume is initialized once per source; UI changes update the element directly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, showControls, meta.language, nativeRefused,
+  }, [url, relay.audioUrl, showControls, meta.language, nativeRefused, recoverAudio, riskyAudio,
     // Background profile sync produces a fresh settings object. Unrelated
     // theme/layout changes must not tear down an in-flight browser decoder.
     settings.preferredAudioLanguage, settings.secondaryPreferredAudioLanguage,
@@ -1820,46 +1852,49 @@ export function Player({
   }, [seekBy, toggleFullscreen, togglePlayback, toggleMuted]);
 
   useEffect(() => {
-    if (nativePlayer) return;
+    if (nativePlayer || relay.pending) return;
     const element = videoRef.current;
     if (!element) return;
     // Read from whichever is playing. The decoding player never touches the
     // video element, so reading the element reported a position of zero and
     // nothing was ever saved for the streams that need it most.
-    const report = (ended: boolean) => {
+    const report = (ended: boolean, phase: 'playing' | 'pause' = 'pause') => {
       const engine = engineRef.current;
-      const position = (engine ? engine.currentTime : element.currentTime) * 1000;
+      const position = (engine ? engine.currentTime : element.currentTime || currentTimeRef.current) * 1000;
       const total = engine
         ? engine.duration * 1000
         : Number.isFinite(element.duration)
           ? element.duration * 1000
-          : 0;
-      if (position > 0 || ended) reportRef.current(position, total, ended);
+          : durationRef.current * 1000;
+      if (position > 0 || ended) reportRef.current(position, total, ended, phase);
     };
     // Every 15s while playing, plus the moments a position actually matters.
     const timer = window.setInterval(() => {
       const running = engineRef.current
         ? !engineRef.current.paused
         : !element.paused;
-      if (running) report(false);
+      if (running) report(false, 'playing');
     }, 15_000);
     const onPause = () => report(false);
+    const onPlaying = () => report(false, 'playing');
     const onEnded = () => report(true);
     // `pagehide` rather than `unload`: iOS never fires unload for a PWA being
     // backgrounded, so the last position would be lost every time.
     const onHide = () => report(element.ended);
     element.addEventListener("pause", onPause);
+    element.addEventListener("playing", onPlaying);
     element.addEventListener("ended", onEnded);
     window.addEventListener("pagehide", onHide);
     return () => {
       window.clearInterval(timer);
       element.removeEventListener("pause", onPause);
+      element.removeEventListener("playing", onPlaying);
       element.removeEventListener("ended", onEnded);
       window.removeEventListener("pagehide", onHide);
       // Closing the player is the most important report of all.
       report(engineRef.current ? false : element.ended);
     };
-  }, []);
+  }, [nativePlayer, relay.pending]);
 
   /**
    * The subtitle tracks worth offering.

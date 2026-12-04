@@ -1,4 +1,7 @@
-import { startDeviceSession } from "./lib/account";
+import { startDeviceSession, updateTrackingConnection } from "./lib/account";
+import { TrackingIntegrations } from "./components/TrackingIntegrations";
+import { TRACKERS, connectionFor, sendTrackingProgress, integrationRequest, type TrackingImport } from "./lib/trackingServices";
+import { tmdbIdForMeta } from "./lib/metadataEnrichment";
 import { IptvView } from "./components/IptvView";
 import { ProfileGate } from "./components/ProfileGate";
 import { SessionUnavailable } from "./components/SessionUnavailable";
@@ -7,6 +10,7 @@ import { profileForReload, profileSessionMarker, SESSION_PROFILE_KEY } from "./l
 import { effectiveAddonProfileIndex } from "./lib/account";
 import { PinPrompt } from "./components/PinPrompt";
 import {
+  Trophy,
   Tv,
   UsersRound,
   PanelsTopLeft,
@@ -246,6 +250,7 @@ const nav: Array<{ key: NavKey; label: string; icon: typeof Home }> = [
   { key: "discover", label: "nav.discover", icon: Compass },
   { key: "library", label: "nav.library", icon: Library },
   { key: "live", label: "nav.live", icon: Tv },
+  { key: "sports", label: "nav.sports", icon: Trophy },
   { key: "multiview", label: "nav.multiview", icon: PanelsTopLeft },
   { key: "friend", label: "nav.friend", icon: UsersRound },
   { key: "calendar", label: "nav.calendar", icon: CalendarDays },
@@ -447,6 +452,7 @@ export function App() {
   const progressRef = useRef(progress);
   progressRef.current = progress;
   const [recentMetadata, setRecentMetadata] = useState<Meta[]>([]);
+  const trackingReports = useRef(new Map<string, { at: number; completed: boolean; phase: string; position: number }>());
   const [settingsBlob, setSettingsBlob] = useState<SettingsBlob | null>(null);
   // Every settings RPC replaces the complete platform blob. Keep optimistic
   // edits in a ref and serialize writes so two quick controls cannot race and
@@ -592,6 +598,13 @@ export function App() {
     setRoute(next);
   }, []);
   const [active, setActive] = useState<NavKey>("home");
+  useEffect(() => {
+    const selected = document.querySelector<HTMLElement>(".bottom-nav button.active");
+    const bar = selected?.parentElement;
+    if (selected && bar && bar.clientWidth > 0) {
+      bar.scrollTo({ left: selected.offsetLeft - (bar.clientWidth - selected.offsetWidth) / 2 });
+    }
+  }, [active]);
   // The nav highlight follows `active` immediately; the page body renders from
   // the deferred copy, so a tap paints the new tab first and the heavy list
   // render happens in a later, interruptible pass instead of blocking it.
@@ -662,6 +675,7 @@ export function App() {
      */
     resumeMs?: number;
   } | null>(null);
+  useEffect(() => { trackingReports.current.clear(); }, [playback?.meta.id, playback?.video?.id]);
   /**
    * The other releases of whatever is playing, for the player's own picker.
    *
@@ -1601,6 +1615,9 @@ export function App() {
         );
         if (!isCurrent()) return;
         setProviderCredentials(next);
+        if (["tmdb", "mdblist"].includes(provider) && value.trim()) {
+          await updateSettings(blob => withBlobTypedValue(blob, provider + "_settings", provider + "_enabled", "boolean", true));
+        }
         setMessage("Integration credential saved.");
       } catch (error) {
         if (!isCurrent()) return;
@@ -1610,7 +1627,7 @@ export function App() {
         throw error;
       }
     },
-    [profile],
+    [profile, updateSettings],
   );
 
   // One listener for the whole app, reading the `title` attributes already
@@ -1794,6 +1811,7 @@ export function App() {
     positionMs: number,
     durationMs: number,
     ended: boolean,
+    phase: 'playing' | 'pause' = 'pause',
   ) {
     if (!profile) return;
     const profileIndex = profile.profileIndex;
@@ -1822,6 +1840,38 @@ export function App() {
         )
           return;
         const complete = isComplete(positionMs, durationMs, ended);
+        for (const service of TRACKERS) {
+          const connection = connectionFor(providerCredentials, service.id);
+          if (!(connection.access_token || connection.api_key) || connection.enabled === false) continue;
+          const key = [profileIndex, service.id, identity.videoId].join(':');
+          const prior = trackingReports.current.get(key);
+          if (prior?.completed || (!complete && prior && (phase === 'playing' && Date.now() - prior.at < 60000 ||
+            phase === prior.phase && Math.abs(positionMs - prior.position) < 1000 && Date.now() - prior.at < 2000))) continue;
+          trackingReports.current.set(key, { at: Date.now(), completed: complete, phase, position: positionMs });
+          void (async () => {
+            const ids = service.id === 'publicmetadb'
+              ? { tmdb: Number(await tmdbIdForMeta(current.meta, metadataEnrichment.tmdb)) || undefined }
+              : {};
+            let active = connection;
+            if (active.expires_at && active.expires_at < Date.now() + 60000) {
+              active = (await integrationRequest({ action: 'refresh', provider: service.id, connection: active })).connection;
+              if (generation !== profileGeneration.current) return;
+              const rows = await updateTrackingConnection(profileIndex, service.id, active);
+              if (generation === profileGeneration.current) setProviderCredentials(rows);
+            }
+            await sendTrackingProgress(service.id, active, current.meta, current.video, positionMs, durationMs, ended, ids, phase);
+          })().catch(error => {
+            trackingReports.current.delete(key);
+            if (generation === profileGeneration.current) setMessage(service.name + ' tracking: ' + (error instanceof Error ? error.message : 'Could not sync progress.'));
+          });
+        }
+        setRecentMetadata(items => items.some(item => item.id === current.meta.id)
+          ? items.map(item => item.id === current.meta.id ? current.meta : item)
+          : [current.meta, ...items]);
+        void loadCachedTitles(profileIndex).then(saved => {
+          saved.set(current.meta.id, { meta: current.meta, at: Date.now() });
+          return saveCachedTitles(profileIndex, [...saved.values()].sort((a, b) => b.at - a.at));
+        });
         const key = watchKey(identity.contentId, identity.season, identity.episode);
         setProgress((currentRows) => [
           ...currentRows.filter(
@@ -2563,9 +2613,9 @@ export function App() {
           }}
         />
       )}
-      <main className={`content${viewSwitching ? " is-switching" : ""}${["live", "multiview", "friend", "tvsettings"].includes(deferredActive) ? " iptv-content" : ""}`}>
-        <div hidden={!["live", "multiview", "friend", "tvsettings"].includes(deferredActive)}>
-          <IptvView addons={addons} onImportAddons={updateAddons} page={deferredActive === "friend" || deferredActive === "tvsettings" ? "settings" : deferredActive === "multiview" ? "multiview" : "live"} />
+      <main className={`content${viewSwitching ? " is-switching" : ""}${["live", "sports", "multiview", "friend", "tvsettings"].includes(deferredActive) ? " iptv-content" : ""}`}>
+        <div hidden={!["live", "sports", "multiview", "friend", "tvsettings"].includes(deferredActive)}>
+          <IptvView onNavigate={page => setActive(page === "settings" ? "tvsettings" : page as NavKey)} addons={addons} onImportAddons={updateAddons} page={deferredActive === "friend" || deferredActive === "tvsettings" ? "settings" : deferredActive === "sports" ? "sports" : deferredActive === "multiview" ? "multiview" : "live"} />
         </div>
         {/* The tab changes at once and the heavy list commits behind this.
             Without it a switch simply sat on the old page for a second or two,
@@ -2640,7 +2690,7 @@ export function App() {
             onOpen={openDetails}
             onMenu={(item, x, y) => setTitleMenu({ item, x, y })}
           />
-        ) : deferredActive === "live" || deferredActive === "multiview" || deferredActive === "friend" || deferredActive === "tvsettings" ? (
+        ) : deferredActive === "sports" || deferredActive === "live" || deferredActive === "multiview" || deferredActive === "friend" || deferredActive === "tvsettings" ? (
           null
         ) : deferredActive === "downloads" && platform.downloads ? (
           <Downloads
@@ -2711,6 +2761,18 @@ export function App() {
             providerCredentials={providerCredentials}
             credentialsReady={credentialsReady}
             onProviderCredential={saveProviderCredential}
+            onTrackingCredentials={rows => { if (activeProfileIndexRef.current === profile?.profileIndex) setProviderCredentials(rows); }}
+            onTrackingImport={async data => {
+              const index = profile?.profileIndex;
+              if (!index) return;
+              const [nextLibrary, nextProgress, nextWatched] = await Promise.all([loadLibrary(index), loadProgress(index), loadWatchedItems(index)]);
+              if (activeProfileIndexRef.current !== index) return;
+              setLibrary(nextLibrary);setProgress(nextProgress);setWatchedItems(nextWatched);
+              setRecentMetadata(items => [...items.filter(item => !data.metadata.some(next => next.id === item.id)), ...data.metadata]);
+              const saved = await loadCachedTitles(index);
+              for (const meta of data.metadata) saved.set(meta.id, { meta, at: Date.now() });
+              await saveCachedTitles(index, [...saved.values()]);
+            }}
             externalPlayer={externalPlayer}
             onExternalPlayer={(mode) => {
               setExternalPlayer(mode);
@@ -2778,6 +2840,7 @@ export function App() {
            the player threw away the resolved detail page, so closing it
            rebuilt home from scratch and only then re-opened details. */
         <Player
+          key={`${playback.meta.type}:${playback.meta.id}:${playback.video?.id || ''}`}
           {...playback}
           addons={addons}
           settings={webSettings.player}
@@ -2884,8 +2947,8 @@ export function App() {
               positionMs,
             );
           }}
-          onProgress={(positionMs, durationMs, ended) =>
-            savePlaybackProgress(playback, positionMs, durationMs, ended)
+          onProgress={(positionMs, durationMs, ended, phase) =>
+            savePlaybackProgress(playback, positionMs, durationMs, ended, phase)
           }
           onNativeProgressSnapshot={(positionMs, durationMs, ended) =>
             reflectNativePlaybackProgress(
@@ -4626,6 +4689,8 @@ function SettingsPage({
   providerCredentials,
   credentialsReady,
   onProviderCredential,
+  onTrackingCredentials,
+  onTrackingImport,
   externalPlayer,
   onExternalPlayer,
   onSignOut,
@@ -4671,6 +4736,8 @@ function SettingsPage({
   providerCredentials: ProviderCredentialRow[];
   credentialsReady: boolean;
   onProviderCredential(provider: string, value: string): Promise<void>;
+  onTrackingCredentials(rows: ProviderCredentialRow[]): void;
+  onTrackingImport(data: TrackingImport): Promise<void>;
   externalPlayer: ExternalPlayerMode;
   onExternalPlayer(mode: ExternalPlayerMode): void;
   onSignOut(): void;
@@ -4925,8 +4992,7 @@ function SettingsPage({
               <span>Credentials sync separately and securely</span>
             </header>
             <p>
-              These use Nuvio's provider-credential RPC. They are never copied
-              into the profile settings blob.
+              Manage artwork, ratings and the accounts you use to track what you watch.
             </p>
             {INTEGRATION_PAGES.map((page) => (
               <Fragment key={page.key}>
@@ -4971,7 +5037,7 @@ function SettingsPage({
                       <>
         <IntegrationCredentialField
           label="TMDB API key"
-          description="Used for the TMDB enrichment settings shared with Nuvio."
+          description="API key or Read Access Token for artwork, cast photos and title details. Saving enables TMDB enrichment."
           value={tmdbKey}
           ready={credentialsReady}
           onSave={(value) => onProviderCredential("tmdb", value)}
@@ -4979,7 +5045,7 @@ function SettingsPage({
         <SettingToggle
           title={t("toggle.tmdbEnrichment.title")}
           description={t("toggle.tmdbEnrichment.body")}
-          checked={settings.integrations.tmdbEnabled}
+          checked={settings.integrations.tmdbEnabled && !!tmdbKey}
           disabled={!settingsReady || !tmdbKey}
           onChange={(next) =>
             onTypedSetting(
@@ -5051,7 +5117,7 @@ function SettingsPage({
         <SettingToggle
           title={t("toggle.mdbListRatings.title")}
           description={t("toggle.mdbListRatings.body")}
-          checked={settings.integrations.mdbListEnabled}
+          checked={settings.integrations.mdbListEnabled && !!mdbListKey}
           disabled={!settingsReady || !mdbListKey}
           onChange={(next) =>
             onTypedSetting(
@@ -5111,24 +5177,10 @@ function SettingsPage({
               }
             />
           ))}
-          {!platform.debrid && (
-          /* Stated plainly rather than offered and broken. Torbox sends no
-              cross-origin headers at all, so a browser cannot reach its API —
-              not the account linking, not the library, not link resolving.
-              Nothing here can be enabled by trying harder. */
-          <div className="integration-unavailable">
-            <p>
-              Debrid accounts cannot be connected from a browser. Torbox does
-              not allow other sites to call its API, and a browser has no way
-              around that — so account linking, cloud library browsing and
-              link resolving are all out of reach here.
-            </p>
-            <p>
-              Use the Nuvio desktop, Android or TV app for these. Your addons
-              already resolve links for playback on the web.
-            </p>
-          </div>
-          )}
+          {!platform.debrid && <div className="integration-unavailable">
+            <p>Manage your TorBox key and cloud library in connected service settings.</p>
+            <button className="secondary" onClick={onLiveSettings}>Open TorBox settings</button>
+          </div>}
                       </>
                     )}
                   </div>
@@ -5136,6 +5188,8 @@ function SettingsPage({
               )}
               </Fragment>
             ))}
+            {profile && <TrackingIntegrations profileIndex={profile.profileIndex} credentials={providerCredentials}
+              onCredentials={onTrackingCredentials} onImported={onTrackingImport} />}
         </div>
       </div>
       <div

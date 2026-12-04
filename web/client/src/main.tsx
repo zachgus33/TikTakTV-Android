@@ -8,7 +8,8 @@ import { applyStoredLanguage } from "./lib/i18n.ts";
 import { lockZoom } from "./lib/lockZoom";
 import "./styles.css";
 
-if (import.meta.env.PROD) {
+const localPreview = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+if (import.meta.env.PROD && !localPreview) {
   registerSW({
     immediate: true,
     onRegisteredSW(_url, registration) {
@@ -23,7 +24,7 @@ if (import.meta.env.PROD) {
 // A previously installed production PWA can otherwise keep intercepting the
 // same LAN dev URL and make an iPhone look as though it is still running an old
 // remuxer. Development must always be network-first source code.
-if (import.meta.env.DEV && "serviceWorker" in navigator) {
+if ((import.meta.env.DEV || localPreview) && "serviceWorker" in navigator) {
   void navigator.serviceWorker
     .getRegistrations()
     .then((registrations) =>

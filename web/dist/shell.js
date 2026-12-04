@@ -7,7 +7,7 @@
   const clock = document.getElementById('guideClock');
   const formatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
-  function route() {
+  function route(event) {
     const hash = location.hash.slice(1);
     const screen = ({ channels: 'live', guideGrid: 'live', sources: 'settings',
       onDemand: 'demand', friendSetup: 'settings' })[hash] || hash;
@@ -18,6 +18,7 @@
       else link.removeAttribute('aria-current');
     }
     if (hash !== 'main') window.scrollTo(0, 0);
+    if (event && parent !== window) parent.postMessage({ type: 'tiktaktv:route', page: current }, location.origin);
   }
 
   function updateClock() {

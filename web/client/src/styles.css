@@ -10257,3 +10257,29 @@ body.is-locked {
 @media(max-width:700px) {
   .content.iptv-content { height:100dvh; padding-top:calc(80px + env(safe-area-inset-top)); padding-bottom:calc(100px + env(safe-area-inset-bottom)); }
 }
+
+@media(max-width:760px){
+ .bottom-nav{overflow-x:auto;justify-content:flex-start;scrollbar-width:none;scroll-padding-inline:8px}
+ .bottom-nav::-webkit-scrollbar{display:none}
+ .bottom-nav::before{display:none}
+ .bottom-nav button{flex:0 0 64px;min-width:64px;padding:5px 2px;font-size:10px;line-height:1.2}
+ .bottom-nav button span{max-width:64px;white-space:normal;overflow-wrap:normal}
+ .bottom-nav button.active{background:color-mix(in srgb,var(--accent) 15%,transparent)}
+}
+
+.tracking-integrations{margin-top:28px;padding-top:24px;border-top:1px solid var(--border)}
+.tracking-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.tracking-card{border:1px solid var(--border);border-radius:16px;padding:18px;min-width:0;background:var(--panel-bg)}
+.tracking-card>header{display:flex;align-items:center;gap:12px;margin-bottom:16px}.tracking-card header>div{flex:1}
+.tracking-card h3{margin:0 0 4px}.tracking-card small{color:var(--muted)}
+.tracking-mark{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#3b566a;font-weight:800;color:#fff}
+.tracking-mark-trakt{background:#a92029}.tracking-mark-anilist{background:#2473a6}.tracking-mark-simkl{background:#227767}
+.tracking-card-actions{display:flex;gap:8px;flex-wrap:wrap}.tracking-card button,.tracking-card a{font-size:12px}
+.tracking-card button{display:inline-flex;align-items:center;gap:7px}.tracking-card label{display:grid;gap:8px;font-size:12px;margin:12px 0}
+.tracking-card input{width:100%;min-width:0}.tracking-card .tracking-switch{display:flex;align-items:center;gap:8px;line-height:1.5}
+.tracking-switch input{width:auto}.tracking-card details{margin-top:12px}.tracking-card summary{cursor:pointer;font-size:12px;color:var(--muted)}
+.tracking-card details button{margin-top:10px}.tracking-service-link{display:flex;gap:6px;align-items:center;margin-top:14px;text-decoration:underline}
+.tracking-pairing{padding:14px;margin-top:12px;background:#ffffff09;border-radius:10px;display:grid;gap:12px}
+.tracking-pairing>strong{font-size:24px;letter-spacing:.12em}.tracking-pairing a{display:flex;align-items:center;gap:8px}
+.tracking-card p[role=status]{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+@media(max-width:900px){.tracking-grid{grid-template-columns:1fr}}

@@ -92,6 +92,7 @@ export type PlayerStatus = { state: PlayerState; message: string };
 
 export type MediabunnyPlayerOptions = {
   requestHeaders?: Record<string, string>;
+  audioPcmUrl?: string;
   startPositionSeconds?: number;
   /**
    * Languages to prefer, best first, as two-letter codes. A file's first audio
@@ -249,6 +250,11 @@ export class MediabunnyPlayer {
   private drawn = 0;
   /** Audio exists but nothing here can decode it, so playback will be silent. */
   private silentAudio = false;
+  private pcmFallback = false;
+  private pcmController: AbortController | null = null;
+  private pcmReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  private pcmFirst: Uint8Array | null = null;
+  private pcmPreparation: Promise<void> | null = null;
   private videoSink: CanvasSink | null = null;
   private audioSink: AudioBufferSink | null = null;
   private context: AudioContext | null = null;
@@ -535,8 +541,9 @@ export class MediabunnyPlayer {
     )) as InputVideoTrack | null;
     if (video && !this.videoTrack) trouble.push("its video");
     this.audioTrack = audio;
-    if (audioTracks.length && !audio) trouble.push("its audio");
-    this.silentAudio = audioTracks.length > 0 && !audio;
+    if (audioTracks.length && !audio && !this.options.audioPcmUrl) trouble.push("its audio");
+    this.pcmFallback = audioTracks.length > 0 && !audio && !!this.options.audioPcmUrl;
+    this.silentAudio = audioTracks.length > 0 && !audio && !this.pcmFallback;
 
     if (!this.videoTrack) {
       this.report(
@@ -555,7 +562,7 @@ export class MediabunnyPlayer {
       READ_TIMEOUT_MS,
     );
 
-    if (this.audioTrack)
+    if (this.audioTrack || this.pcmFallback)
       await this.stage("Starting audio…", () => this.openAudio());
 
     if (this.videoTrack) {
@@ -587,14 +594,14 @@ export class MediabunnyPlayer {
   }
 
   private async openAudio() {
-    if (!this.audioTrack) return;
+    if (!this.audioTrack && !this.pcmFallback) return;
     const AudioContextClass =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext: typeof AudioContext })
         .webkitAudioContext;
     // Matching the file's rate keeps low-rate audio from being resampled into
     // something that sounds wrong.
-    const sampleRate = await this.audioTrack.getSampleRate();
+    const sampleRate = this.pcmFallback ? 48000 : await this.audioTrack!.getSampleRate();
     this.assertActive();
     this.context = new AudioContextClass({ sampleRate });
     this.gain = this.context.createGain();
@@ -606,7 +613,7 @@ export class MediabunnyPlayer {
     this.compressor.release.value = 0.25;
     this.connectAudioOutput();
     this.applyVolume();
-    this.audioSink = new AudioBufferSink(this.audioTrack);
+    this.audioSink = this.audioTrack ? new AudioBufferSink(this.audioTrack) : null;
   }
 
   /**
@@ -639,6 +646,14 @@ export class MediabunnyPlayer {
       }
     }
     if (this.stopped || this.playing || this.generation !== generation) return;
+    if (this.pcmFallback) {
+      const preparing = this.pcmPreparation || this.preparePcm(this.pausedAt);
+      this.pcmPreparation = preparing;
+      try { await preparing; }
+      catch (error) { if (!this.stopped && this.generation === generation) throw error; }
+      finally { if (this.pcmPreparation === preparing) this.pcmPreparation = null; }
+      if (this.stopped || this.playing || this.generation !== generation) return;
+    }
     this.playing = true;
     this.startedFrom = this.pausedAt;
     this.contextStartTime = this.clockTime();
@@ -732,7 +747,7 @@ export class MediabunnyPlayer {
    */
   private describeAudioTracks(): AudioTrackChoice[] {
     return this.audioOptions.flatMap((track, id) => {
-      if (this.audioDecodable[id] === false) return [];
+      if (this.audioDecodable[id] === false && !this.options.audioPcmUrl) return [];
       const language = track.languageCode?.trim();
       const channels = this.audioChannels[id];
       const parts = [
@@ -742,6 +757,7 @@ export class MediabunnyPlayer {
         // and the same file's subtitles were already saying "English".
         language && language !== "und" ? languageName(language) : "",
         this.audioCodecs[id]?.toUpperCase() ?? "",
+        this.audioDecodable[id] === false && this.options.audioPcmUrl ? "Compatible audio" : "",
         // 6 and 8 are the counts anyone recognises by name.
         channels === 6 ? "5.1" : channels === 8 ? "7.1" : channels === 2 ? "Stereo" : "",
       ].filter(Boolean);
@@ -770,12 +786,14 @@ export class MediabunnyPlayer {
 
     this.audioIndex = id;
     this.audioTrack = this.audioDecodable[id] === false ? null : track;
+    this.pcmFallback = !this.audioTrack && !!this.options.audioPcmUrl;
+    this.silentAudio = !this.audioTrack && !this.pcmFallback;
     await this.context?.close().catch(() => undefined);
     this.context = null;
     this.gain = null;
     this.compressor = null;
     this.audioSink = null;
-    if (this.audioTrack) await this.openAudio();
+    if (this.audioTrack || this.pcmFallback) await this.openAudio();
     else this.report("buffering", "That track cannot be decoded here.");
 
     this.pausedAt = resumeAt;
@@ -851,6 +869,12 @@ export class MediabunnyPlayer {
   }
 
   private silence() {
+    this.pcmController?.abort();
+    this.pcmController = null;
+    void this.pcmReader?.cancel().catch(() => {});
+    this.pcmReader = null;
+    this.pcmFirst = null;
+    this.pcmPreparation = null;
     for (const node of this.queuedNodes) {
       try {
         node.stop();
@@ -1014,6 +1038,7 @@ export class MediabunnyPlayer {
   }
 
   private async runAudio(generation: number) {
+    if (this.pcmFallback) return this.runPcmAudio(generation);
     if (!this.audioSink || !this.context || !this.gain) return;
     const context = this.context;
     // The sound waits for the picture rather than the other way round.
@@ -1054,5 +1079,70 @@ export class MediabunnyPlayer {
         await new Promise((resolve) => setTimeout(resolve, 120));
       if (this.generation !== generation || this.stopped) return;
     }
+  }
+
+  private async preparePcm(start: number) {
+    this.pcmController?.abort();
+    const controller = new AbortController();
+    this.pcmController = controller;
+    const url = new URL(this.options.audioPcmUrl!);
+    url.searchParams.set('start', String(start));
+    url.searchParams.set('track', String(this.audioIndex));
+    const timer = setTimeout(() => controller.abort(), 25000);
+    this.report('buffering', 'Preparing compatible audio…');
+    try {
+      const response = await fetch(url, { signal: controller.signal, credentials: 'same-origin' });
+      if (!response.ok || !response.body) throw new Error('Could not prepare compatible audio for this source.');
+      const reader = response.body.getReader();
+      const first = await reader.read();
+      if (first.done) throw new Error('This audio track did not return any samples.');
+      if (controller.signal.aborted || this.stopped) { await reader.cancel(); return; }
+      this.pcmReader = reader;
+      this.pcmFirst = first.value;
+    } finally { clearTimeout(timer); }
+  }
+
+  private async runPcmAudio(generation: number) {
+    const reader = this.pcmReader;
+    const context = this.context;
+    if (!reader || !context || !this.gain) return;
+    let bytes = this.pcmFirst || new Uint8Array();
+    this.pcmFirst = null;
+    let frames = 0;
+    await this.pictureReady;
+    try {
+      while (this.generation === generation && !this.stopped) {
+        const count = Math.min(4096, Math.floor(bytes.byteLength / 8));
+        if (count) {
+          const buffer = context.createBuffer(2, count, 48000);
+          const samples = new DataView(bytes.buffer, bytes.byteOffset, count * 8);
+          for (let frame = 0; frame < count; frame++) {
+            buffer.getChannelData(0)[frame] = samples.getFloat32(frame * 8, true);
+            buffer.getChannelData(1)[frame] = samples.getFloat32(frame * 8 + 4, true);
+          }
+          const timestamp = this.startedFrom + frames / 48000;
+          frames += count;
+          bytes = bytes.slice(count * 8);
+          const at = this.contextStartTime + (timestamp - this.startedFrom) / this.playbackRate;
+          const late = Math.max(0, (context.currentTime - at) * this.playbackRate);
+          if (late < buffer.duration) {
+            const node = context.createBufferSource();
+            node.buffer = buffer;
+            node.playbackRate.value = this.playbackRate;
+            node.connect(this.gain);
+            node.start(Math.max(context.currentTime, at), late);
+            this.queuedNodes.add(node);
+            node.onended = () => this.queuedNodes.delete(node);
+          }
+          while (timestamp - this.currentTime > 3 && this.generation === generation && !this.stopped)
+            await new Promise(resolve => setTimeout(resolve, 100));
+        } else {
+          const next = await reader.read();
+          if (next.done) return;
+          const joined = new Uint8Array(bytes.length + next.value.length);
+          joined.set(bytes); joined.set(next.value, bytes.length); bytes = joined;
+        }
+      }
+    } finally { await reader.cancel().catch(() => {}); }
   }
 }

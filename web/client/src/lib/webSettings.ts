@@ -558,7 +558,7 @@ export function readWebSettings(blob: SettingsBlob | null): WebSettings {
         "tmdb_settings",
         "tmdb_enabled",
         "boolean",
-        false,
+        true,
       ),
       tmdbLanguage: blobTypedValue(
         blob,
@@ -621,7 +621,7 @@ export function readWebSettings(blob: SettingsBlob | null): WebSettings {
         "mdblist_settings",
         "mdblist_enabled",
         "boolean",
-        false,
+        true,
       ),
       mdbListProviders: [
         ["imdb", "mdblist_use_imdb"],

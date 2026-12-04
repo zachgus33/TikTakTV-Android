@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { AddonRow, InstalledAddon } from "../types";
 
-export function IptvView({ page, addons, onImportAddons }: {
-  page: string; addons: InstalledAddon[]; onImportAddons(rows: AddonRow[]): Promise<void>;
+export function IptvView({ page, addons, onImportAddons, onNavigate }: {
+  page: string; onNavigate(page: string): void; addons: InstalledAddon[]; onImportAddons(rows: AddonRow[]): Promise<void>;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const loaded = useRef(false);
@@ -18,8 +18,12 @@ export function IptvView({ page, addons, onImportAddons }: {
   useEffect(() => { if (ready) sendAddons(); }, [addons, ready]);
   useEffect(() => {
     async function receive(event: MessageEvent) {
-      if (event.source !== frame.current?.contentWindow || event.origin !== location.origin ||
-          event.data?.type !== "tiktaktv:import-addons" || !Array.isArray(event.data.addons)) return;
+      if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;
+      if (event.data?.type === "tiktaktv:route") {
+        if (event.data.page !== page && ["live", "sports", "multiview", "settings"].includes(event.data.page)) onNavigate(event.data.page);
+        return;
+      }
+      if (event.data?.type !== "tiktaktv:import-addons" || !Array.isArray(event.data.addons)) return;
       try {
         const rows = event.data.addons as AddonRow[];
         if (rows.some(row => typeof row?.url !== "string" || !/^https?:\/\//i.test(row.url))) throw new Error();
@@ -31,8 +35,8 @@ export function IptvView({ page, addons, onImportAddons }: {
     }
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [onImportAddons]);
-  return <iframe ref={frame} className="iptv-frame" title="TikTakTV IPTV" src={source.current}
+  }, [onImportAddons, onNavigate, page]);
+  return <iframe ref={frame} className="iptv-frame" aria-label="Live TV and sports" src={source.current}
     data-ready={ready} style={{ visibility: ready ? "visible" : "hidden" }}
     onLoad={() => {
       loaded.current = true;

@@ -1214,7 +1214,7 @@ export function Details({
           }}
         />
       )}
-      <button className="circle-button back" onClick={onClose}>
+      <button className="circle-button back" onClick={onClose} aria-label="Back">
         <ArrowLeft />
       </button>
       <header className="mobile-detail-header" aria-hidden={!compactHeader}>

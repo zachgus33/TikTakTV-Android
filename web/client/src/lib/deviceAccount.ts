@@ -68,8 +68,8 @@ export function deviceRequest<T>(path: string, init: RequestInit = {}): Promise<
         ...row, id: "device-" + row.profile_index, user_id: "tiktaktv-device"
       }));
       changed = true;
-    } else if (name.includes("delta_cursor")) result = 0;
-    else if (name.includes("_delta")) result = [];
+    } else if (name.includes("delta_cursor")) result = null;
+    else if (name.includes("_delta")) throw new Error("Device storage uses complete watch snapshots.");
     else if (["profile_settings_blob", "home_catalog_settings", "collections"].includes(tableName)) {
       const blobKey = tableKey + ":" + (body.p_platform || "");
       const field = tableName === "collections" ? "collections_json" : "settings_json";

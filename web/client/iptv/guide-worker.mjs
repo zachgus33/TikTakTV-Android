@@ -13,10 +13,23 @@ self.onmessage = async ({ data }) => {
   let reader;
   try {
     const wanted = new Set(data.ids);
-    const aliases = new Map(data.names || []);
+    const unique = (pairs, keyOf) => {
+      const values = new Map();
+      for (const [raw,id] of pairs) {
+        const key = keyOf(raw);
+        if (key) values.set(key, values.has(key) && values.get(key) !== id ? null : id);
+      }
+      return values;
+    };
+    const normalized = value => String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const simpleName = value => normalized(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+      .replace(/^[a-z]{2,3}\s*[|:]\s*/,'').replace(/\+/g,' plus ')
+      .replace(/\b(?:uhd|fhd|hd|sd|4k|2160p|1080p|720p)\b/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+    const aliases = unique(data.names || [], normalized);
+    const simpleAliases = unique(data.names || [], simpleName);
+    const idsByCase = unique([...wanted].map(id=>[id,id]), normalized);
     const mappings = new Map();
     let channelDefinition;
-    const normalized = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
     const listings = new Map();
     const dirty = new Set();
     let current;
@@ -55,14 +68,14 @@ self.onmessage = async ({ data }) => {
       if (channelDefinition && node.name === 'display-name') { field = 'display-name'; text = ''; }
       if (node.name === 'programme') {
         const originalId = node.attributes.channel;
-        const id = wanted.has(originalId) ? originalId : mappings.get(originalId) || originalId;
+        const id = wanted.has(originalId) ? originalId : idsByCase.get(normalized(originalId)) || mappings.get(originalId) || originalId;
         const start = timestamp(node.attributes.start);
         const end = timestamp(node.attributes.stop);
         current = (!wanted.size || wanted.has(id)) && Number.isFinite(start) &&
           start < horizon && (!Number.isFinite(end) || end > cutoff) ?
           { id, start, end: Number.isFinite(end) ? end : start + 1800000, inferredEnd: !Number.isFinite(end), name: '', categories: [] } : null;
       }
-      if (current && (node.name === 'title' || node.name === 'category')) {
+      if (current && ['title', 'category', 'sub-title', 'desc'].includes(node.name)) {
         field = node.name;
         text = '';
       }
@@ -72,7 +85,7 @@ self.onmessage = async ({ data }) => {
     parser.on('cdata', append);
     parser.on('closetag', node => {
       if (channelDefinition && node.name === 'display-name') {
-        const id = aliases.get(normalized(text));
+        const id = aliases.get(normalized(text)) || simpleAliases.get(simpleName(text));
         if (id) mappings.set(channelDefinition, id);
         field = '';
       }
@@ -80,6 +93,8 @@ self.onmessage = async ({ data }) => {
       if (current && node.name === field) {
         if (field === 'title' && !current.name) current.name = text.trim();
         if (field === 'category') current.categories.push(text.trim());
+        if (field === 'sub-title' && !current.subtitle) current.subtitle = text.trim().slice(0, 512);
+        if (field === 'desc' && !current.description) current.description = text.trim().slice(0, 1024);
         field = '';
       }
       if (node.name !== 'programme') return;
@@ -100,11 +115,18 @@ self.onmessage = async ({ data }) => {
     } else {
       const controller = new AbortController();
       timer = setTimeout(() => controller.abort(), 180000);
-      const response = await fetch(data.url, {
+      let sourceUrl = data.url;
+      try {
+        const prepared = await fetch('/api/media/register', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: data.url }),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
+        if (prepared.ok) sourceUrl = (await prepared.json()).url;
+      } catch {}
+      const response = await fetch(sourceUrl, {
         signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer'
       });
       if (!response.ok) throw new Error('Guide download returned HTTP ' + response.status + '.');
-      decodedGzip = /gzip/i.test(response.headers.get('content-encoding') || '');
+      decodedGzip = /gzip/i.test((response.headers.get('content-encoding') || '') + (response.headers.get('x-content-decoded') || ''));
       total = Number(response.headers.get('content-length')) || 0;
       stream = response.body;
       if (!stream) throw new Error('This browser could not read the guide.');

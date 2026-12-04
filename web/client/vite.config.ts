@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import { handleAppApi } from "../server/http.mjs";
 import { VitePWA } from "vite-plugin-pwa";
 
 /** Short commit, or "unknown" where git is not available (a CI tarball). */
@@ -70,6 +71,20 @@ export default defineConfig(({ mode }) => {
       "import.meta.env.VITE_NUVIO_IMDB_RATINGS_BASE_URL": JSON.stringify(env.VITE_NUVIO_IMDB_RATINGS_BASE_URL || env.NUVIO_IMDB_RATINGS_BASE_URL || ""),
     },
     plugins: [
+      {
+        name: "tiktaktv-services",
+        configureServer(server) {
+          server.middlewares.use((request, response, next) => {
+            const origin = "http://" + request.headers.host;
+            void handleAppApi(request, response, origin).then(handled => {
+              if (!handled) next();
+            }).catch(error => {
+              if (response.headersSent) response.destroy();
+              else next(error);
+            });
+          });
+        },
+      },
       react(),
       VitePWA({
         // A shell is not a web page and has no business precaching itself.
@@ -126,7 +141,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           navigateFallback: `${base}index.html`,
-          navigateFallbackDenylist: [/\/iptv(?:\/|$)/, /\/api(?:\/|$)/],
+          navigateFallbackDenylist: [/\/iptv(?:\/|$)/, /\/api(?:\/|$)/, /\/oauth(?:\/|$)/, /\/anilist-callback\.html$/],
           runtimeCaching: [
             {
               urlPattern: ({ request }) => request.destination === "image",

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>TikTakTV · AniList</title>
+<style>body{font:16px system-ui;background:#101216;color:#eef2f8;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:480px;padding:24px}input,button{font:inherit;padding:12px;background:#222a36;color:inherit;border:1px solid #536277;border-radius:9px}input{width:90%}button{margin-top:12px;cursor:pointer}p{line-height:1.6;color:#b7c1ce}</style>
+<main><h1>TikTakTV</h1><p id="status">Completing AniList sign-in…</p><div id="manual" hidden><p>If your original TikTakTV tab did not connect, copy this access token into its AniList connection form.</p><input id="token" type="password" readonly aria-label="AniList access token"><button id="copy">Copy access token</button></div></main>
+<script>
+const params=new URLSearchParams(location.hash.slice(1));
+const token=params.get('access_token');const state=params.get('state');
+history.replaceState(null,'',location.pathname);
+if(token&&state&&/^[a-zA-Z0-9-]{16,128}$/.test(state)){
+  if(typeof BroadcastChannel!=='undefined'){
+    const channel=new BroadcastChannel('tiktaktv-anilist-'+state);
+    channel.postMessage({access_token:token});setTimeout(()=>channel.close(),1000);
+  }
+  document.getElementById('status').textContent='Authorization received. Return to your TikTakTV tab to finish connecting.';
+  document.getElementById('manual').hidden=false;document.getElementById('token').value=token;
+}else document.getElementById('status').textContent='AniList did not return a valid authorization. Start sign-in again from TikTakTV.';
+document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(token);document.getElementById('copy').textContent='Copied';}catch{document.getElementById('token').select();}};
+</script></html>

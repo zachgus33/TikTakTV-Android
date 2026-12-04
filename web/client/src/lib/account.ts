@@ -596,6 +596,48 @@ export async function updateProviderCredential(
   return next;
 }
 
+export async function updateTrackingConnection(profileIndex: number, provider: string,
+  connection: Record<string, unknown>): Promise<ProviderCredentialRow[]> {
+  const name = 'tracking:' + provider;
+  const current = await loadProviderCredentials(profileIndex);
+  const next = current.filter(row => row.provider !== name).concat({ provider: name, credentialJson: connection });
+  await rpc('sync_push_provider_credentials', { p_profile_id: profileIndex,
+    p_credentials: providerCredentialPayload(next), p_origin_client_id: CLIENT_ID });
+  return next;
+}
+
+export async function importTrackingData(profileIndex: number, data: {
+  library: Meta[]; progress: ProgressRow[]; watched: WatchedItem[];
+}): Promise<void> {
+  const [library, progress, watched] = await Promise.all([loadLibrary(profileIndex), loadProgress(profileIndex), loadWatchedItems(profileIndex)]);
+  const key = (item: { contentId: string; season?: number; episode?: number }) =>
+    JSON.stringify([item.contentId, item.season ?? null, item.episode ?? null]);
+  const savedLibrary = new Set(library.map(item => item.id));
+  const savedProgress = new Map(progress.map(item => [key(item), item.lastWatched]));
+  const savedWatched = new Map(watched.map(item => [key(item), item.watchedAt]));
+  const write = async (name: string, field: string, rows: Array<Record<string, unknown>>) => {
+    for (let offset = 0; offset < rows.length; offset += 200) await rpc(name, {
+      p_profile_id: profileIndex, [field]: rows.slice(offset, offset + 200), p_origin_client_id: CLIENT_ID
+    });
+  };
+  await write('sync_push_library_items', 'p_items', data.library.filter(item => !savedLibrary.has(item.id)).map(item => ({
+    content_id: item.id, content_type: item.type, name: item.name, poster: item.poster || null,
+    background: item.background || null, description: item.description || null, genres: item.genres,
+    poster_shape: 'POSTER', addon_base_url: item.manifestUrl, added_at: Date.now()
+  })));
+  await write('sync_push_watched_items', 'p_items', data.watched.filter(item =>
+    !savedWatched.has(key(item)) || item.watchedAt > savedWatched.get(key(item))!).map(item => ({
+    content_id: item.contentId, content_type: item.contentType, title: item.title,
+    season: item.season ?? null, episode: item.episode ?? null, watched_at: item.watchedAt
+  })));
+  await write('sync_push_watch_progress', 'p_entries', data.progress.filter(item =>
+    !savedProgress.has(key(item)) || item.lastWatched > savedProgress.get(key(item))!).map(item => ({
+    content_id: item.contentId, content_type: item.contentType, video_id: item.videoId,
+    season: item.season ?? null, episode: item.episode ?? null, position: item.positionMs,
+    duration: item.durationMs, last_watched: item.lastWatched, progress_key: item.progressKey || item.videoId
+  })));
+}
+
 /** Reads one typed boolean out of the blob, matching Nuvio's storage shape. */
 export function blobBoolean(
   blob: SettingsBlob | null,

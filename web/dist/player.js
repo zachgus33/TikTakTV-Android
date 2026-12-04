@@ -444,8 +444,10 @@ function importableSetup(data) {
       }),
       guideUrl: data.liveTv.guideUrl ? mediaUrl(data.liveTv.guideUrl).href : '',
       guideUpdatedAt: Number(data.liveTv.guideUpdatedAt) || 0,
+      guideSchema: Number(data.liveTv.guideSchema) || 0,
       favorites: new Set((data.liveTv.favorites || []).map(value => mediaUrl(value).href)),
       calendar: CalendarSetup.validate(data.liveTv.calendar),
+      sports: SportsHub.validate(data.liveTv.sports),
       xtream: data.liveTv.xtream ? XtreamSetup.validate(data.liveTv.xtream) : null,
       programs: new Map(data.liveTv.programs.map(([id, entries]) => {
         if (typeof id !== 'string' || !Array.isArray(entries) || entries.some(entry =>
@@ -510,9 +512,9 @@ function exportSetup() {
   const setup = CatalogSetup.export();
   const xtream = XtreamSetup.export();
   const calendar = CalendarSetup.export();
-  if (channels.length || programs.size || xtream || calendar.length) setup.liveTv = {
+  if (channels.length || programs.size || xtream || calendar.length || SportsHub.preferences.teams.length || SportsHub.preferences.leagues.length || SportsHub.preferences.sports.length) setup.liveTv = {
     channels: channels.map(channel => ({ ...channel, url: channel.url.href })),
-    programs: Array.from(programs), guideUrl, guideUpdatedAt, xtream, favorites: Array.from(favorites), calendar
+    programs: Array.from(programs), guideUrl, guideUpdatedAt, guideSchema, xtream, favorites: Array.from(favorites), calendar, sports: SportsHub.export()
   };
   if (torboxKey.value.trim()) setup.torbox = { apiKey: torboxKey.value.trim() };
   return setup;
@@ -554,11 +556,13 @@ function applySetup(setup) {
     channels = setup.liveTv.channels;
     guideUrl = setup.liveTv.guideUrl;
     guideUpdatedAt = setup.liveTv.guideUpdatedAt;
-    window.dispatchEvent(new Event('channelschanged'));
+    guideSchema = setup.liveTv.guideSchema;
     programs = setup.liveTv.programs;
     favorites = setup.liveTv.favorites;
     XtreamSetup.apply(setup.liveTv.xtream);
     CalendarSetup.apply(setup.liveTv.calendar);
+    SportsHub.apply(setup.liveTv.sports);
+    window.dispatchEvent(new Event('channelschanged'));
     selected = null;
     showSchedule();
     search.value = '';

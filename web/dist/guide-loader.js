@@ -4,6 +4,7 @@ let guideWorker;
 let cancelGuideRequest;
 let guideUrl = '';
 let guideUpdatedAt = 0;
+let guideSchema = 0;
 let guideLoading = false;
 
 function cancelGuide() {
@@ -93,6 +94,7 @@ function loadGuide(source) {
       for (const id of touched) replacement.set(id, programs.get(id));
       programs = replacement;
       guideUpdatedAt = Date.now();
+      guideSchema = 2;
       stop();
       setupChanged();
       window.dispatchEvent(new Event('guideupdated'));
@@ -106,7 +108,7 @@ function loadGuide(source) {
 }
 
 function refreshGuideInBackground() {
-  if (!guideUrl || guideLoading || Date.now() - guideUpdatedAt < 6 * 3600000) return;
+  if (!guideUrl || guideLoading || guideSchema >= 2 && Date.now() - guideUpdatedAt < 6 * 3600000) return;
   loadGuide({ url: guideUrl }).catch(() => {});
 }
 

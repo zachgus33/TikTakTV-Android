@@ -128,7 +128,8 @@ async function get<T>(
   apiKey: string,
   query: Record<string, string | number | undefined>,
 ): Promise<T> {
-  const params = new URLSearchParams({ api_key: apiKey });
+  const bearer = apiKey.includes(".");
+  const params = new URLSearchParams(bearer ? {} : { api_key: apiKey });
   for (const [key, value] of Object.entries(query))
     if (value !== undefined && String(value).trim() !== "")
       params.set(key, String(value));
@@ -136,7 +137,7 @@ async function get<T>(
   // back, so two sources returning identical results is visible here.
   const shown = new URLSearchParams(params);
   shown.delete("api_key");
-  const response = await platform.request(`${API}/${endpoint}?${params}`);
+  const response = await platform.request(`${API}/${endpoint}?${params}`, { headers: bearer ? { Authorization: "Bearer " + apiKey } : undefined });
   if (!response.ok) {
     // 401 is the one worth naming: it means the key, not the source.
     if (response.status === 401)
