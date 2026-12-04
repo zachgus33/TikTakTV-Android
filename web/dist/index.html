@@ -8,10 +8,17 @@
 <title>TikTakTV</title>
 <link rel="stylesheet" href="style.css">
 <script defer src="hls.min.js"></script>
+<script defer src="friend-code.js"></script>
 <script defer src="player.js"></script>
+<script defer src="catalog.js"></script>
 </head>
 <body>
-<header><a href="./" class="brand"><span aria-hidden="true">▶</span> TikTakTV</a><a href="https://github.com/zachgus33/TikTakTV-Android">Android TV</a></header>
+<header><a href="./" class="brand"><span aria-hidden="true">▶</span> TikTakTV</a><nav aria-label="TikTakTV">
+<a href="#channels">Live TV</a>
+<a href="#guideGrid">TV guide</a>
+<a href="#onDemand">On Demand</a>
+<a href="#friendSetup">Friend Code</a>
+</nav></header>
 <main>
 <section class="watch" aria-labelledby="now">
 <h1 id="now">Watch live TV</h1>
@@ -29,6 +36,11 @@
 <p id="channelCount" role="status">No playlist loaded</p>
 <ul id="channelList"></ul>
 </section>
+<section class="guide" aria-labelledby="guideGrid">
+<div class="sectionBar"><h2 id="guideGrid">TV guide</h2>
+<div><button type="button" id="earlier" disabled>Earlier</button> <button type="button" id="later" disabled>Later</button></div></div>
+<div id="programmeGrid">Import an XMLTV guide to see programme listings.</div>
+</section>
 <section class="sources" aria-labelledby="sources">
 <h2 id="sources">Add a source</h2>
 <form id="sourceForm">
@@ -40,6 +52,54 @@
 <label for="guide">Import an XMLTV guide</label>
 <input id="guide" type="file" accept=".xml,.xmltv,application/xml,text/xml">
 <p id="guideStatus" role="status" hidden></p>
+</section>
+<section class="setup" aria-labelledby="onDemand">
+<h2 id="onDemand">On Demand</h2>
+<details>
+<summary>Add-ons</summary>
+<form id="addonForm">
+<label for="addonUrl">Manifest URL</label>
+<div class="inputRow"><input type="url" id="addonUrl" required><button>Install</button></div>
+</form>
+<ul id="installedAddons"></ul>
+</details>
+<p id="catalogStatus" role="status">Install an add-on to browse its catalogs.</p>
+<ul id="addonCatalogs"></ul>
+<ul id="catalogItems"></ul>
+<h3>Collections</h3>
+<form id="collectionForm">
+<label for="collectionName">Collection name</label>
+<div class="inputRow"><input id="collectionName" required maxlength="100"><button>Create</button></div>
+</form>
+<ul id="collections"></ul>
+</section>
+<section class="setup" aria-labelledby="friendSetup">
+<h2 id="friendSetup">Friend Code</h2>
+<details>
+<summary>TorBox setup</summary>
+<label for="torboxKey">TorBox API key</label>
+<input id="torboxKey" type="password" autocomplete="off" spellcheck="false">
+<button type="button" id="torboxRefresh">Load TorBox library</button>
+<p id="torboxStatus" role="status" hidden></p>
+<ul id="torboxFiles"></ul>
+</details>
+<details>
+<summary>Create a Friend Code</summary>
+<fieldset id="shareSections">
+<legend>Include in the code</legend>
+<label><input type="checkbox" value="collections"> Collections</label>
+<label><input type="checkbox" value="addons"> Add-ons</label>
+<label><input type="checkbox" value="torbox"> TorBox, including the API key</label>
+<label><input type="checkbox" value="liveTv"> Live TV, including playlist login URLs and guide data</label>
+</fieldset>
+<p>Anyone with the code can read and use everything you include. Share it privately.</p>
+<button type="button" id="createCode">Create code</button>
+</details>
+<label for="friendCode">Friend Code</label>
+<textarea id="friendCode" rows="3" autocomplete="off" spellcheck="false"></textarea>
+<button type="button" id="previewCode">Review import</button>
+<button type="button" id="applyCode" hidden>Apply setup</button>
+<p id="codeStatus" role="status" hidden></p>
 </section>
 </main>
 </body>
