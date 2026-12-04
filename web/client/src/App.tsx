@@ -597,7 +597,7 @@ export function App() {
     window.history.pushState(null, "", `${base}${next}`);
     setRoute(next);
   }, []);
-  const [active, setActive] = useState<NavKey>("home");
+  const [active, setActive] = useState<NavKey>(() => new URLSearchParams(location.search).get('anilist') === 'return' ? 'settings' : 'home');
   useEffect(() => {
     const selected = document.querySelector<HTMLElement>(".bottom-nav button.active");
     const bar = selected?.parentElement;
@@ -4742,7 +4742,7 @@ function SettingsPage({
   onExternalPlayer(mode: ExternalPlayerMode): void;
   onSignOut(): void;
 }) {
-  const [category, setCategory] = useState<SettingsCategory>("appearance");
+  const [category, setCategory] = useState<SettingsCategory>(() => new URLSearchParams(location.search).get('anilist') === 'return' ? 'integrations' : 'appearance');
   // Null is the hub. Leaving Integrations closes whatever page was open, so
   // coming back lands on the list rather than wherever you last were.
   const [integrationPage, setIntegrationPage] =
@@ -4750,7 +4750,7 @@ function SettingsPage({
   useEffect(() => {
     if (category !== "integrations") setIntegrationPage(null);
   }, [category]);
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(() => new URLSearchParams(location.search).get('anilist') === 'return');
   /**
    * One step back, whatever that means from here.
    *
@@ -5188,7 +5188,7 @@ function SettingsPage({
               )}
               </Fragment>
             ))}
-            {profile && <TrackingIntegrations profileIndex={profile.profileIndex} credentials={providerCredentials}
+            {profile && <TrackingIntegrations profileIndex={profile.profileIndex} accountId={profile.userId} credentials={providerCredentials} ready={credentialsReady}
               onCredentials={onTrackingCredentials} onImported={onTrackingImport} />}
         </div>
       </div>

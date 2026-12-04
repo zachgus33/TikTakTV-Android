@@ -141,7 +141,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           navigateFallback: `${base}index.html`,
-          navigateFallbackDenylist: [/\/iptv(?:\/|$)/, /\/api(?:\/|$)/, /\/oauth(?:\/|$)/, /\/anilist-callback\.html$/],
+          navigateFallbackDenylist: [/\/iptv(?:\/|$)/, /\/api(?:\/|$)/, /\/oauth(?:\/|$)/, /\/anilist-(?:tv-)?callback\.html$/],
           runtimeCaching: [
             {
               urlPattern: ({ request }) => request.destination === "image",

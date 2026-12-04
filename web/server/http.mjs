@@ -12,7 +12,12 @@ catch (error) { if (error.code !== 'ENOENT') throw error; }
 
 export async function handleAppApi(request, response, origin) {
   const url = new URL(request.url, origin);
-  if (['/oauth/anilist', '/anilist-callback.html'].includes(url.pathname) && request.method === 'GET') {
+  if (url.pathname === '/oauth/anilist-client.mjs' && request.method === 'GET') {
+    const bytes = await readFile(new URL('../shared/anilist-auth.mjs', import.meta.url));
+    response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }).end(bytes);
+    return true;
+  }
+  if (['/oauth/anilist', '/anilist-callback.html', '/anilist-tv-callback.html'].includes(url.pathname) && request.method === 'GET') {
     const bytes = await readFile(new URL('./anilist-callback.html', import.meta.url));
     response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store',
       'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' }).end(bytes);

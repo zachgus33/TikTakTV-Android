@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeTrackingRows, trackingTarget, sendTrackingProgress } from '../src/lib/trackingServices.ts';
+import { decodeTrackingRows, trackingTarget, sendTrackingProgress, trackingTokenExpiry } from '../src/lib/trackingServices.ts';
 import { integrationGateway } from '../../server/integrations.mjs';
 
 const request = body => new Request('http://localhost/api/integrations', { method: 'POST',
   headers: { origin: 'http://localhost', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+test('manually pasted AniList JWTs retain expiry without treating decoding as authorization', () => {
+  const token = 'header.' + Buffer.from(JSON.stringify({ exp: 1800000000 })).toString('base64url') + '.signature';
+  assert.equal(trackingTokenExpiry(token), 1800000000000);
+  assert.equal(trackingTokenExpiry('malformed'), undefined);
+  assert.equal(trackingTokenExpiry('header.' + Buffer.from('{"exp":"wrong"}').toString('base64url') + '.signature'), undefined);
+});
 test('device authorization requires our own configured app and never exposes its secret', async () => {
   const missing = await integrationGateway(request({ action: 'begin', provider: 'trakt' }), { env: {} });
   assert.equal(missing.status, 409);

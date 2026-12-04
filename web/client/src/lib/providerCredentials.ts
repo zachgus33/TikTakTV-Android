@@ -64,3 +64,24 @@ export const providerCredentialPayload = (rows: ProviderCredentialRow[]) =>
     provider: row.provider,
     credential_json: { ...row.credentialJson },
   }));
+
+const writes = new Map<number, Promise<ProviderCredentialRow[]>>();
+
+/** The RPC replaces the whole snapshot, so read/merge/write must run together. */
+export function saveCredentialChange(
+  profileIndex: number,
+  read: () => Promise<ProviderCredentialRow[]>,
+  write: (rows: ProviderCredentialRow[]) => Promise<void>,
+  change: (rows: ProviderCredentialRow[]) => ProviderCredentialRow[],
+): Promise<ProviderCredentialRow[]> {
+  const previous = writes.get(profileIndex) || Promise.resolve([]);
+  const next = previous.catch(() => []).then(async () => {
+    const rows = change(await read());
+    await write(rows);
+    return rows;
+  });
+  writes.set(profileIndex, next);
+  const cleanup = () => { if (writes.get(profileIndex) === next) writes.delete(profileIndex); };
+  void next.then(cleanup, cleanup);
+  return next;
+}

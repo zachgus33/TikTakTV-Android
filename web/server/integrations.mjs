@@ -71,13 +71,22 @@ export async function integrationGateway(request, options = {}) {
       if (input.provider === 'anilist') {
         const state = text(input.state);
         if (!/^[a-zA-Z0-9-]{16,128}$/.test(state)) return json({ error: 'Invalid authorization state.' }, 400);
-        const redirect = text(env.ANILIST_REDIRECT_URI) || new URL('/oauth/anilist', request.url).href;
+        const redirect = text(env.ANILIST_REDIRECT_URI) || new URL('/anilist-callback.html', request.url).href;
         const target = new URL(redirect);
-        if (target.origin !== new URL(request.url).origin && redirect !== 'https://anilist.co/api/v2/oauth/pin')
-          return json({ error: 'Set ANILIST_REDIRECT_URI to this website’s /oauth/anilist address or AniList’s auth-pin address.' }, 409);
+        const siteOrigin = new URL(request.url).origin;
+        const ownCallback = target.origin === siteOrigin && ['/oauth/anilist', '/anilist-callback.html'].includes(target.pathname);
+        const registeredCallback = redirect === 'https://www.tiktaktv.me/anilist-callback.html';
+        if (target.search || target.hash || target.username || target.password ||
+            !ownCallback && !registeredCallback && redirect !== 'https://anilist.co/api/v2/oauth/pin')
+          return json({ error: 'Set ANILIST_REDIRECT_URI to the registered TikTakTV website callback or AniList’s auth-pin address.' }, 409);
         const query = new URLSearchParams({ client_id: clientId, response_type: 'token', redirect_uri: redirect, state });
+        const pinClientId = text(env.ANILIST_PIN_CLIENT_ID);
+        const pinQuery = pinClientId && new URLSearchParams({ client_id: pinClientId, response_type: 'token',
+          redirect_uri: 'https://anilist.co/api/v2/oauth/pin' });
         return json({ verification_uri: 'https://anilist.co/api/v2/oauth/authorize?' + query,
-          client_id: clientId, manual: true });
+          client_id: clientId, manual: true, automatic: target.origin === siteOrigin, redirect_uri: redirect,
+          token_uri: pinQuery ? 'https://anilist.co/api/v2/oauth/authorize?' + pinQuery : undefined,
+          token_client_id: pinClientId || undefined });
       }
       let authVersion;
       let started;

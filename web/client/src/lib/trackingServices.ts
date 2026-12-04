@@ -15,6 +15,14 @@ export type TrackingConnection = Record<string, unknown> & { access_token?: stri
 export type TrackingImport = { library: Meta[]; metadata: Meta[]; progress: ProgressRow[]; watched: WatchedItem[] };
 type Json = Record<string, any>;
 
+// Only a renewal hint. The provider still verifies the token before it is saved.
+export function trackingTokenExpiry(token: string): number | undefined {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return Number.isSafeInteger(payload.exp) && payload.exp > 0 && Number.isFinite(payload.exp * 1000) ? payload.exp * 1000 : undefined;
+  } catch { return undefined; }
+}
+
 export function connectionFor(rows: ProviderCredentialRow[], id: TrackerId): TrackingConnection {
   return rows.find(row => row.provider === 'tracking:' + id)?.credentialJson || {};
 }

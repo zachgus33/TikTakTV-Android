@@ -30,6 +30,7 @@ import {
   decodeProviderCredentials,
   providerCredentialPayload,
   withProviderCredential,
+  saveCredentialChange,
   type ProviderCredentialRow,
 } from "./providerCredentials";
 
@@ -586,24 +587,29 @@ export async function updateProviderCredential(
   // Every provider Nuvio seeds keeps its key under api_key; AnimeSkip is the
   // one exception, and it is a client id rather than a key.
   const field = provider === "animeskip" ? "client_id" : "api_key";
-  const current = await loadProviderCredentials(profileIndex);
-  const next = withProviderCredential(current, provider, field, value);
-  await rpc("sync_push_provider_credentials", {
-    p_profile_id: profileIndex,
-    p_credentials: providerCredentialPayload(next),
-    p_origin_client_id: CLIENT_ID,
-  });
-  return next;
+  return changeProviderCredentials(profileIndex, current => withProviderCredential(current, provider, field, value));
 }
 
 export async function updateTrackingConnection(profileIndex: number, provider: string,
   connection: Record<string, unknown>): Promise<ProviderCredentialRow[]> {
   const name = 'tracking:' + provider;
-  const current = await loadProviderCredentials(profileIndex);
-  const next = current.filter(row => row.provider !== name).concat({ provider: name, credentialJson: connection });
-  await rpc('sync_push_provider_credentials', { p_profile_id: profileIndex,
-    p_credentials: providerCredentialPayload(next), p_origin_client_id: CLIENT_ID });
-  return next;
+  return changeProviderCredentials(profileIndex, current => current.filter(row => row.provider !== name)
+    .concat({ provider: name, credentialJson: connection }));
+}
+
+function changeProviderCredentials(profileIndex: number,
+  change: (rows: ProviderCredentialRow[]) => ProviderCredentialRow[]): Promise<ProviderCredentialRow[]> {
+  const owner = activeSession;
+  const ensureOwner = () => {
+    if (!owner || activeSession !== owner) throw new Error('Account changed. Retry this connection in the selected account.');
+  };
+  return saveCredentialChange(profileIndex, async () => {
+    ensureOwner();return loadProviderCredentials(profileIndex);
+  }, async rows => {
+    ensureOwner();
+    await rpc('sync_push_provider_credentials', { p_profile_id: profileIndex,
+      p_credentials: providerCredentialPayload(rows), p_origin_client_id: CLIENT_ID });
+  }, change);
 }
 
 export async function importTrackingData(profileIndex: number, data: {

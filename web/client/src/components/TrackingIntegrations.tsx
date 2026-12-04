@@ -2,37 +2,88 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ExternalLink, Link2, RefreshCw, Unplug } from 'lucide-react';
 import { updateTrackingConnection, importTrackingData } from '../lib/account';
 import type { ProviderCredentialRow } from '../lib/providerCredentials';
-import { TRACKERS, connectionFor, fetchTrackingSnapshot, integrationRequest, verifyTracking,
+import { ANILIST_AUTH_CHANNEL, ANILIST_AUTH_PREFIX, beginAniListAuth, pendingAniListAuth,
+  takeAniListResult, cancelAniListAuth } from '../../../shared/anilist-auth.mjs';
+import { TRACKERS, connectionFor, fetchTrackingSnapshot, integrationRequest, verifyTracking, trackingTokenExpiry,
   type TrackingConnection, type TrackingImport } from '../lib/trackingServices';
 
-export function TrackingIntegrations({ profileIndex, credentials, onCredentials, onImported }: {
-  profileIndex: number; credentials: ProviderCredentialRow[]; onCredentials(rows: ProviderCredentialRow[]): void;
+export function TrackingIntegrations({ profileIndex, accountId, credentials, ready, onCredentials, onImported }: {
+  profileIndex: number; accountId: string; credentials: ProviderCredentialRow[]; ready: boolean; onCredentials(rows: ProviderCredentialRow[]): void;
   onImported(data: TrackingImport): Promise<void>;
 }) {
   return <section className="tracking-integrations" aria-label="Tracking accounts">
     <h2>Watch history &amp; lists</h2>
     <p>Connect your accounts to bring in your watchlist, watched history and saved playback progress.</p>
-    <div className="tracking-grid">{TRACKERS.map(service => <TrackingCard key={service.id + ':' + profileIndex}
-      service={service} profileIndex={profileIndex} connection={connectionFor(credentials, service.id)}
+    <div className="tracking-grid">{TRACKERS.map(service => <TrackingCard key={service.id + ':' + accountId + ':' + profileIndex}
+      service={service} profileIndex={profileIndex} accountId={accountId} ready={ready} connection={connectionFor(credentials, service.id)}
       savedApiKey={service.id === 'mdblist' ? String(credentials.find(row => row.provider === 'mdblist')?.credentialJson.api_key || '') : ''}
       onCredentials={onCredentials} onImported={onImported} />)}</div>
   </section>;
 }
-function TrackingCard({ service, profileIndex, connection, savedApiKey, onCredentials, onImported }: {
-  service: typeof TRACKERS[number]; profileIndex: number; connection: TrackingConnection; savedApiKey: string;
+function TrackingCard({ service, profileIndex, accountId, connection, ready, savedApiKey, onCredentials, onImported }: {
+  service: typeof TRACKERS[number]; profileIndex: number; accountId: string; connection: TrackingConnection; savedApiKey: string; ready: boolean;
   onCredentials(rows: ProviderCredentialRow[]): void; onImported(data: TrackingImport): Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [clientId, setClientId] = useState(connection.client_id || '');
+  const [clientId, setClientId] = useState(service.id === 'anilist' ? '' : connection.client_id || '');
+  const [tokenClientId, setTokenClientId] = useState('');
   const [token, setToken] = useState(savedApiKey);
+  const [tokenLink, setTokenLink] = useState<{ uri: string; clientId: string } | null>(null);
   const apiKeyMode = service.auth === 'key' || service.id === 'mdblist';
   const [pairing, setPairing] = useState<{ user_code: string; verification_uri: string; expires: number } | null>(null);
   const generation = useRef(0);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const authChannel = useRef<BroadcastChannel | null>(null);
+  const receiveAuth = useRef<() => Promise<void>>(async () => {});
+  const claimingAuth = useRef(false);
   const connected = !!(connection.access_token || connection.api_key);
-  useEffect(() => () => { generation.current++; clearTimeout(pollTimer.current); authChannel.current?.close(); }, []);
+  useEffect(() => () => { generation.current++; clearTimeout(pollTimer.current); }, []);
+  receiveAuth.current = async () => {
+    if (claimingAuth.current || service.id !== 'anilist' || !ready) return;
+    claimingAuth.current = true;
+    let current = generation.current;
+    let claimed = false;
+    try {
+      const result = takeAniListResult(profileIndex, accountId);
+      if (!result) return;
+      claimed = true;
+      current = ++generation.current;setBusy(true);setPairing(null);
+      if (result.error) { setMessage(result.error);return; }
+      await verify({ access_token: result.access_token, client_id: result.client_id, expires_at: result.expires_at }, current);
+    } catch (error) {
+      if (generation.current === current) setMessage(error instanceof Error ? error.message : 'Could not verify AniList.');
+    } finally {
+      claimingAuth.current = false;
+      if (claimed && generation.current === current) setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (service.id !== 'anilist' || !ready) return;
+    const pending = pendingAniListAuth(profileIndex, accountId);
+    if (pending) {
+      setPairing({ user_code: '', verification_uri: pending.verificationUri, expires: pending.expires });
+      setMessage('Waiting for AniList approval.');
+    }
+    let disposed = false;
+    const check = () => { queueMicrotask(() => { if (!disposed) void receiveAuth.current(); }); };
+    const storageChanged = (event: StorageEvent) => { if (event.key?.startsWith(ANILIST_AUTH_PREFIX)) check(); };
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(ANILIST_AUTH_CHANNEL) : null;
+    if (channel) channel.onmessage = check;
+    window.addEventListener('storage', storageChanged);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    check();
+    return () => {
+      disposed = true;
+      channel?.close();window.removeEventListener('storage', storageChanged);window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [profileIndex, accountId, service.id, ready]);
+  function cancelPending() {
+    if (service.id !== 'anilist') return;
+    const pending = pendingAniListAuth(profileIndex, accountId);
+    if (pending) cancelAniListAuth(pending.state);
+  }
   async function save(value: TrackingConnection, current: number) {
     const rows = await updateTrackingConnection(profileIndex, service.id, value);
     if (generation.current === current) onCredentials(rows);
@@ -40,13 +91,16 @@ function TrackingCard({ service, profileIndex, connection, savedApiKey, onCreden
   async function verify(value: TrackingConnection, current: number) {
     const username = await verifyTracking(service.id, value);
     if (generation.current !== current) return;
-    await save({ ...value, username, enabled: value.enabled !== false }, current);
+    await save({ ...value, username, enabled: value.enabled !== false,
+      expires_at: value.expires_at || (service.id === 'anilist' ? trackingTokenExpiry(value.access_token || '') : undefined) }, current);
+    if (generation.current !== current) return;
     setPairing(null);setMessage('Connected as ' + username + '. Import your lists and progress below.');
   }
   async function useToken() {
     const current = ++generation.current;clearTimeout(pollTimer.current);setBusy(true);setMessage('Checking account…');
+    cancelPending();setPairing(null);
     try {
-      const value = { client_id: clientId, ...(apiKeyMode ? { api_key: token.trim() } : { access_token: token.trim() }) };
+      const value = { client_id: tokenClientId || clientId, ...(apiKeyMode ? { api_key: token.trim() } : { access_token: token.trim() }) };
       await verify(value, current);setToken('');
     } catch (error) { if (current === generation.current) setMessage(error instanceof Error ? error.message : 'Could not connect.'); }
     finally { if (current === generation.current) setBusy(false); }
@@ -58,20 +112,12 @@ function TrackingCard({ service, profileIndex, connection, savedApiKey, onCreden
       const result = await integrationRequest({ action: 'begin', provider: service.id, state, connection: { client_id: clientId } });
       if (generation.current !== current) return;
       if (result.manual) {
-        authChannel.current?.close();
-        if (typeof BroadcastChannel !== 'undefined') {
-          const channel = new BroadcastChannel('tiktaktv-anilist-' + state);
-          authChannel.current = channel;
-          channel.onmessage = async event => {
-            if (generation.current !== current || typeof event.data?.access_token !== 'string') return;
-            setBusy(true);
-            try { await verify({ access_token: event.data.access_token, client_id: result.client_id }, current); }
-            catch (error) { if (generation.current === current) setMessage(error instanceof Error ? error.message : 'Could not verify AniList.'); }
-            finally { if (generation.current === current) setBusy(false);channel.close(); }
-          };
-        }
-        setPairing({ user_code: '', verification_uri: result.verification_uri, expires: Date.now() + 3600000 });
-        setMessage('Approve TikTakTV on AniList, then return here. You can also paste an access token below.');setBusy(false);return;
+        const pending = beginAniListAuth({ state, profileIndex, accountId, clientId: result.client_id, verificationUri: result.verification_uri });
+        if (result.token_uri && result.token_client_id) setTokenLink({ uri: result.token_uri, clientId: result.token_client_id });
+        setPairing({ user_code: '', verification_uri: result.verification_uri, expires: pending.expires });
+        setMessage(result.automatic === false
+          ? 'AniList returns to your registered website. Paste its access token below to connect this build on another address.'
+          : 'Approve TikTakTV on AniList, then return here. You can also paste an access token below.');setBusy(false);return;
       }
       const expires = Date.now() + Math.max(60, Number(result.expires_in || 600)) * 1000;
       setPairing({ user_code: result.user_code, verification_uri: result.verification_uri, expires });
@@ -122,15 +168,17 @@ function TrackingCard({ service, profileIndex, connection, savedApiKey, onCreden
         <button className="secondary" disabled={busy} onClick={async () => { const current = ++generation.current;setBusy(true);
           try { await save({}, current);setMessage('Disconnected from this profile.'); } catch { setMessage('Could not disconnect.'); } finally { setBusy(false); } }}><Unplug size={16} />Disconnect</button></div>
     </> : <>
-      {service.auth !== 'key' && <button className="secondary" disabled={busy} onClick={() => void connect()}><Link2 size={16} />Connect {service.name}</button>}
+      {service.auth !== 'key' && <button className="secondary" disabled={busy || !ready} onClick={() => void connect()}><Link2 size={16} />Connect {service.name}</button>}
       {pairing && <div className="tracking-pairing">{pairing.user_code && <strong>{pairing.user_code}</strong>}
         <a href={pairing.verification_uri} target="_blank" rel="noreferrer">Approve on {service.name}<ExternalLink size={14} /></a>
-        <button className="secondary" onClick={() => { generation.current++;clearTimeout(pollTimer.current);authChannel.current?.close();setPairing(null);setBusy(false);setMessage('Sign-in cancelled.'); }}>Cancel sign-in</button></div>}
+        <button className="secondary" onClick={() => { generation.current++;clearTimeout(pollTimer.current);cancelPending();setPairing(null);setBusy(false);setMessage('Sign-in cancelled.'); }}>Cancel sign-in</button></div>}
       <details open={apiKeyMode || service.auth === 'pin' && !!pairing}>
         <summary>{apiKeyMode ? 'Connect with your API key' : service.auth === 'pin' ? 'Paste AniList access token' : 'Use your own app or access token'}</summary>
-        {service.auth !== 'key' && <label>App client ID<input value={clientId} onChange={event => setClientId(event.target.value)} autoComplete="off" /></label>}
+        {service.auth !== 'key' && <label>App client ID<input value={clientId} onChange={event => { setClientId(event.target.value);setTokenClientId(''); }} autoComplete="off" /></label>}
         <label>{apiKeyMode ? 'API key' : 'Access token'}<input type="password" value={token} onChange={event => setToken(event.target.value)} autoComplete="off" /></label>
-        <button className="secondary" disabled={busy && !pairing || !token.trim()} onClick={() => void useToken()}>Verify &amp; connect</button>
+        {service.id === 'anilist' && tokenLink && <a className="tracking-service-link" href={tokenLink.uri} target="_blank" rel="noreferrer"
+          onClick={() => setTokenClientId(tokenLink.clientId)}>Get an AniList access token<ExternalLink size={14} /></a>}
+        <button className="secondary" disabled={!ready || busy && !pairing || !token.trim()} onClick={() => void useToken()}>Verify &amp; connect</button>
         <a className="tracking-service-link" href={service.website} target="_blank" rel="noreferrer">{service.name} account settings<ExternalLink size={14} /></a>
       </details>
     </>}

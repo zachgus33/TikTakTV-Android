@@ -1,19 +1,51 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>TikTakTV · AniList</title>
-<style>body{font:16px system-ui;background:#101216;color:#eef2f8;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:480px;padding:24px}input,button{font:inherit;padding:12px;background:#222a36;color:inherit;border:1px solid #536277;border-radius:9px}input{width:90%}button{margin-top:12px;cursor:pointer}p{line-height:1.6;color:#b7c1ce}</style>
-<main><h1>TikTakTV</h1><p id="status">Completing AniList sign-in…</p><div id="manual" hidden><p>If your original TikTakTV tab did not connect, copy this access token into its AniList connection form.</p><input id="token" type="password" readonly aria-label="AniList access token"><button id="copy">Copy access token</button></div></main>
-<script>
-const params=new URLSearchParams(location.hash.slice(1));
-const token=params.get('access_token');const state=params.get('state');
-history.replaceState(null,'',location.pathname);
-if(token&&state&&/^[a-zA-Z0-9-]{16,128}$/.test(state)){
-  if(typeof BroadcastChannel!=='undefined'){
-    const channel=new BroadcastChannel('tiktaktv-anilist-'+state);
-    channel.postMessage({access_token:token});setTimeout(()=>channel.close(),1000);
+<style>body{font:16px system-ui;background:#101216;color:#eef2f8;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:480px;padding:24px}input,button,a{font:inherit;padding:12px;background:#222a36;color:inherit;border:1px solid #536277;border-radius:9px}input{width:90%}button,a{display:inline-block;margin-top:12px;cursor:pointer}p{line-height:1.6;color:#b7c1ce}[hidden]{display:none!important}</style>
+<main><h1>TikTakTV</h1><p id="status">Completing AniList sign-in…</p>
+<a id="return" href="/?anilist=return" hidden>Return to TikTakTV</a>
+<a id="tv" hidden>Open TikTakTV on this device</a>
+<div id="manual" hidden><p>To connect another TikTakTV tab or your local development build, copy this access token into its AniList connection form.</p><input id="token" type="password" readonly aria-label="AniList access token"><button id="copy">Copy access token</button></div></main>
+<script type="module">
+const params = new URLSearchParams(location.hash.slice(1));
+history.replaceState(null, '', location.pathname);
+const token = params.get('access_token');
+const state = params.get('state');
+const status = document.getElementById('status');
+const validToken = token && token.length <= 16384 && !/\s/.test(token);
+const validState = state && /^[a-zA-Z0-9-]{16,128}$/.test(state);
+if (location.pathname === '/anilist-tv-callback.html') {
+  if (validToken && validState) {
+    const target = new URL('tiktaktv://anilist/auth');
+    for (const key of ['access_token','expires_in','token_type','state']) if (params.has(key)) target.searchParams.set(key, params.get(key));
+    document.getElementById('tv').href = target.href;
+    document.getElementById('tv').hidden = false;
+    status.textContent = 'AniList authorization received for the TV app. Open TikTakTV on the device where you started sign-in.';
+  } else status.textContent = 'TV authorization was cancelled or invalid. Start sign-in again from TikTakTV.';
+} else {
+  try {
+    const { completeAniListAuth, ANILIST_AUTH_CHANNEL } = await import('/oauth/anilist-client.mjs');
+    const result = completeAniListAuth(params);
+    if (result === 'received' || result === 'denied') {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const channel = new BroadcastChannel(ANILIST_AUTH_CHANNEL);
+        channel.postMessage({ state });setTimeout(() => channel.close(), 1000);
+      }
+      status.textContent = result === 'received' ? 'Authorization received. Return to TikTakTV to finish connecting.' : 'AniList approval was cancelled. Return to TikTakTV to try again.';
+      document.getElementById('return').hidden = false;
+    } else status.textContent = validToken && validState
+      ? 'Authorization received in this browser. Use the access token below to connect the TikTakTV build where you started sign-in.'
+      : 'AniList did not return a valid authorization. Start sign-in again from TikTakTV.';
+  } catch {
+    status.textContent = 'Automatic sign-in could not finish. Return to TikTakTV or use the access token below.';
   }
-  document.getElementById('status').textContent='Authorization received. Return to your TikTakTV tab to finish connecting.';
-  document.getElementById('manual').hidden=false;document.getElementById('token').value=token;
-}else document.getElementById('status').textContent='AniList did not return a valid authorization. Start sign-in again from TikTakTV.';
-document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(token);document.getElementById('copy').textContent='Copied';}catch{document.getElementById('token').select();}};
+}
+if (validToken && validState) {
+  document.getElementById('manual').hidden = false;
+  document.getElementById('token').value = token;
+}
+document.getElementById('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(token);document.getElementById('copy').textContent = 'Copied'; }
+  catch { document.getElementById('token').select(); }
+};
 </script></html>
