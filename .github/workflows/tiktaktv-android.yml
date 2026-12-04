@@ -1,0 +1,43 @@
+name: TikTakTV Android preview
+
+on:
+  push:
+    branches: [dev]
+    paths-ignore:
+      - 'web/**'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    if: github.repository == 'zachgus33/TikTakTV-Android'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: vpn-android/native/go.mod
+          cache-dependency-path: vpn-android/native/go.sum
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-36' 'ndk;29.0.14206865' 'cmake;3.22.1'
+      - name: Build sideloadable preview APKs
+        env:
+          CI_USE_DEBUG_SIGNING: 'true'
+        run: ./gradlew :app:assembleFullRelease -PlivetvTestBuild=true
+      - name: Package OpenVPN corresponding source
+        run: python3 vpn-android/ci/package-openvpn2-sources.py --output app/build/outputs/apk/full/release/openvpn2-corresponding-source.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TikTakTV-Android-preview
+          path: |
+            app/build/outputs/apk/full/release/*.apk
+            app/build/outputs/apk/full/release/openvpn2-corresponding-source.tar.gz
+          if-no-files-found: error
