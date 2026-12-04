@@ -3117,7 +3117,7 @@ private fun BackupPhoneDialog(
     }
 }
 
-/** The backups saved on this TV (Downloads › Nuvio + IPTV), newest first: pick one to restore. */
+/** The backups saved on this TV (Downloads › TikTakTV), newest first: pick one to restore. */
 @Composable
 private fun BackupsOnTvDialog(
     viewModel: LiveTvSettingsViewModel,
