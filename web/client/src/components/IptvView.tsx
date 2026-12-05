@@ -4,6 +4,7 @@ import type { AddonRow, InstalledAddon, Session, Collection } from "../types";
 import { rpc, updateProviderCredential, type ProviderCredentialRow } from "../lib/account";
 import { useSharedAccountSetup } from "../lib/useSharedAccountSetup";
 import { validIptvMessage } from '../lib/iptvBridge';
+import {changedSetup,portableSetup,type PortableSetup} from '../lib/sharedSetup';
 
 export function IptvView({ page, addons, collections, session, profileIndex, onImportAddons, onImportCollections, onImportCredentials, onNavigate }: {
   onImportCollections(rows:Collection[]):void; onImportCredentials(rows:ProviderCredentialRow[]):void;
@@ -49,9 +50,15 @@ export function IptvView({ page, addons, collections, session, profileIndex, onI
   const [ready, setReady] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [bridgeNonce] = useState(()=>crypto.randomUUID());
+  const sentSetup=useRef<PortableSetup>({});
   const source = useRef(import.meta.env.BASE_URL + "iptv/index.html?embedded=1&bridge=" + bridgeNonce + "&scope=" + encodeURIComponent(JSON.stringify([session.backend.url, session.user.id, profileIndex])) + (session.user.id === "tiktaktv-device" ? "&device=1" : "") + "#" + page);
   function sendAddons() {
     frame.current?.contentWindow?.postMessage({ type: "tiktaktv:addons", addons, collections }, location.origin);
+  }
+  function sendAccountSetup(setup:PortableSetup) {
+    const delta=changedSetup(sentSetup.current,setup);
+    sentSetup.current={...sentSetup.current,...setup};
+    frame.current?.contentWindow?.postMessage({type:'tiktaktv:account-setup',setup:delta},location.origin);
   }
   useEffect(() => {
     const target = frame.current?.contentWindow;
@@ -59,7 +66,7 @@ export function IptvView({ page, addons, collections, session, profileIndex, onI
   }, [page]);
   useEffect(() => { if (ready) sendAddons(); }, [addons, collections, ready]);
   useEffect(() => {
-    if (ready && shared.ready && !shared.suppressEcho) frame.current?.contentWindow?.postMessage({type:"tiktaktv:account-setup",setup:shared.setup,revision:shared.revision},location.origin);
+    if (ready && shared.ready && !shared.suppressEcho) sendAccountSetup(shared.setup);
   },[ready,shared.ready,shared.revision,shared.setup,shared.suppressEcho]);
   useEffect(() => {
     async function receive(event: MessageEvent) {
@@ -75,7 +82,9 @@ export function IptvView({ page, addons, collections, session, profileIndex, onI
       if (event.data?.type === "tiktaktv:setup-changed") {
         if (!sharedRef.current.ready) return;
         try {
-          await sharedRef.current.save(event.data.setup);
+          const setup=portableSetup(event.data.setup);
+          sentSetup.current={...sentSetup.current,...setup};
+          await sharedRef.current.save(setup);
           frame.current?.contentWindow?.postMessage({type:"tiktaktv:setup-saved",deviceOnly:session.user.id === "tiktaktv-device"},location.origin);
         } catch {
           frame.current?.contentWindow?.postMessage({type:"tiktaktv:setup-save-error"},location.origin);
@@ -100,10 +109,11 @@ export function IptvView({ page, addons, collections, session, profileIndex, onI
     onLoad={() => {
       loaded.current = true;
       setHydrated(false);
+      sentSetup.current={};
       setReady(true);
       if (frame.current?.contentWindow) frame.current.contentWindow.location.hash = page;
       sendAddons();
-      if(sharedRef.current.ready)frame.current?.contentWindow?.postMessage({type:'tiktaktv:account-setup',setup:sharedRef.current.setup,revision:sharedRef.current.revision},location.origin);
+      if(sharedRef.current.ready)sendAccountSetup(sharedRef.current.setup);
     }}
     allow="autoplay; fullscreen; picture-in-picture" allowFullScreen /></>;
 }

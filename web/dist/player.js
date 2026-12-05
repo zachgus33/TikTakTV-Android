@@ -533,7 +533,14 @@ function exportSetup(portable = false) {
     delete setup.liveTv.guideUpdatedAt; delete setup.liveTv.guideSchema;
     if (xtream || portableLiveTvExtras.playlistUrl) setup.liveTv.hydrateFromSources = true;
   }
-  if (torboxKey.value.trim()) setup.torbox = { ...portableTorboxExtras, apiKey: torboxKey.value.trim() };
+  if (torboxKey.value.trim()) {
+    const apiKey=torboxKey.value.trim();
+    setup.torbox={...portableTorboxExtras,apiKey};
+    const preferences=setup.torbox.nativePreferences;
+    if(preferences && typeof preferences==='object' && Object.hasOwn(preferences,'torbox_api_key')) {
+      setup.torbox.nativePreferences={...preferences,torbox_api_key:{...preferences.torbox_api_key,type:'string',value:apiKey}};
+    }
+  }
   return setup;
 }
 

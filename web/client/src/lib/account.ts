@@ -1,6 +1,7 @@
 import { sharedSetupFromBlob, withSharedSetup, mergeSharedSetup, type PortableSetup, type SharedSetup } from "./sharedSetup";
 import { deviceRequest, deviceSession } from "./deviceAccount";
 import { accountCredentialRows, mergeTrackingCredentials, withTrackingCredential } from './trackingCredentials';
+import {withAccountTorbox} from './torboxAccountSetup';
 import type {
   Collection,
   CollectionFolder,
@@ -1378,7 +1379,13 @@ export async function loadSharedAccountSetup(profileIndex: number): Promise<Shar
   if (activeSession !== expected) throw new Error("Account changed while loading setup.");
   const raw = rows?.[0]?.settings_json;
   const blob = typeof raw === "string" ? JSON.parse(raw) : raw ?? emptySettingsBlob();
-  return sharedSetupFromBlob(blob, owner);
+  const document=sharedSetupFromBlob(blob,owner);
+  if(document && Object.hasOwn(document.setup,'torbox'))return document;
+  const credentials=decodeProviderCredentials(await rpc<unknown>('sync_pull_provider_credentials',{p_profile_id:profileIndex}));
+  if(activeSession!==expected)throw new Error('Account changed while loading TorBox setup.');
+  const restored=await withAccountTorbox(document,blob,credentials,owner);
+  if(activeSession!==expected)throw new Error('Account changed while loading TorBox setup.');
+  return restored;
 }
 async function loadTvSettings(profileIndex: number): Promise<SettingsBlob> {
   const expected = activeSession;

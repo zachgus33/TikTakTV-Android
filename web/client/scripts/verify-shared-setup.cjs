@@ -127,6 +127,22 @@ assert.equal(doc('alice').setup.liveTv.channels.length,0,'provider source setup 
 failWrites=true;await importCode(p,{torbox:{apiKey:'offline-key'}});await p.getByText('Account sync unavailable.',{exact:false}).waitFor();await p.reload();await p.locator('#boot-splash').waitFor({state:'hidden'});await p.locator(p.viewportSize().width<760?'.bottom-nav':'.rail').getByRole('button',{name:'Friend Code',exact:true}).click();await p.getByText('Account sync unavailable.',{exact:false}).waitFor();failWrites=false;await p.getByRole('button',{name:'Sync now',exact:true}).click();await p.getByText('Setup synced with your account.',{exact:false}).waitFor();assert.equal(doc('alice').setup.torbox.apiKey,'offline-key');
 const phone=await context(chrome,'alice',devices['Pixel 7']);const mobile=await login(phone);assert.equal(await mobile.frameLocator('iframe').locator('#torboxKey').inputValue(),'offline-key');assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await mobile.screenshot({path:path.join(artifacts,'shared-account-phone.png')});await phone.close();
 if(safari){const ios=await context(safari,'alice',devices['iPhone 13']);const page=await login(ios);assert.equal(await page.frameLocator('iframe').locator('#torboxKey').inputValue(),'offline-key');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:path.join(artifacts,'shared-account-webkit-phone.png')});await ios.close();console.log('PASS WebKit iPhone viewport: signed-in account restore, saved provider playlist and mobile layout.');}
+for(const [browser,name] of [[chrome,'Chromium'],[fox,'Firefox'],...(safari?[[safari,'WebKit']]:[])]){
+ const owner='native-torbox-'+name,account=store(owner);
+ account.credentials=[{provider:'debrid:torbox',credential_json:{api_key:'native-account-key'}}];
+ account.blobs['1:tv']={version:3,features:{debrid_settings:{stream_max_results:{type:'int',value:25},stream_preferences:{type:'string',value:'{"sort":"quality","future":true}'},torbox_api_key:{type:'string',value:'outdated-key'},premiumize_api_key:{type:'string',value:'not-shared'},real_debrid_api_key:{type:'string',value:'not-shared'}}}};
+ const c=await context(browser,owner),page=await login(c),frame=page.frameLocator('iframe');
+ assert.equal(await frame.locator('#torboxKey').inputValue(),'native-account-key');
+ assert.equal(account.blobs['1:tv'].features.tiktaktv_shared_setup,undefined,'restoring native setup must not silently create a shared category');
+ await frame.getByText('Create a Friend Code',{exact:true}).click();await frame.locator('#shareSections input[value=torbox]').check();await frame.locator('#createCode').click();
+ const decode=async()=>JSON.parse(Buffer.from((await frame.locator('#friendCode').inputValue()).slice(6),'base64url').toString());
+ let shared=await decode();assert.deepEqual(Object.keys(shared),['torbox']);assert.equal(shared.torbox.apiKey,'native-account-key');assert.equal(shared.torbox.nativePreferences.stream_max_results.value,25);assert.equal(shared.torbox.nativePreferences.stream_preferences.value,'{"sort":"quality","future":true}');assert.equal(shared.torbox.nativePreferences.premiumize_api_key,undefined);assert.equal(shared.torbox.nativePreferences.real_debrid_api_key,undefined);
+ await frame.getByText('TorBox setup',{exact:true}).click();
+ const saved=page.waitForResponse(response=>response.url().includes('sync_push_profile_settings_blob')&&response.request().postData()?.includes('replacement-key'));saved.catch(()=>{});
+ await frame.locator('#torboxKey').fill('replacement-key');await frame.locator('#torboxKey').dispatchEvent('change');assert.equal((await saved).ok(),true);
+ await frame.locator('#createCode').click();shared=await decode();assert.equal(shared.torbox.nativePreferences.torbox_api_key.value,'replacement-key');assert.equal(JSON.stringify(shared).includes('native-account-key'),false,'sharing an edited key must not include its previous value');
+ await c.close();console.log('PASS '+name+': native account TorBox restore, complete selected preferences, unrelated credential exclusion and edited-key export.');
+}
 await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});console.log('PASS Chromium -> independent Firefox account restore; native-format -> web restore; account isolation; mobile restore; provider-channel and guide rebuild; retained TV settings; failed save persists across reload and retries.');
 await a.close();await b.close();await other.close();
 }
