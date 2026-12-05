@@ -79,10 +79,13 @@ object SharedSetupCodec {
         return next to document
     }
 
-    /** Ordinary TV settings saves must retain the portable setup written by either client. */
+    /** Native exports only know their own stores. Retain features owned by web
+     * clients (including tracking accounts), and the shared setup authority. */
     fun preserveFeature(local: JsonObject, remote: JsonObject?): JsonObject {
-        val feature = (remote?.get("features") as? JsonObject)?.get(FEATURE) ?: return local
+        val remoteFeatures = remote?.get("features") as? JsonObject ?: return local
         val features = local["features"] as? JsonObject ?: JsonObject(emptyMap())
-        return JsonObject(local + ("features" to JsonObject(features + (FEATURE to feature))))
+        val merged = remoteFeatures + features
+        val preserved = remoteFeatures[FEATURE]?.let { merged + (FEATURE to it) } ?: merged
+        return JsonObject(local + ("features" to JsonObject(preserved)))
     }
 }

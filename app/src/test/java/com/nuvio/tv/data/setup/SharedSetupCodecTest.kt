@@ -30,6 +30,13 @@ class SharedSetupCodecTest {
         assertNotNull(SharedSetupCodec.read(updated,"one"))
         assertThrows(IllegalArgumentException::class.java) { SharedSetupCodec.read(updated,"other") }
     }
+    @Test fun regularTvSettingsSaveKeepsWebTrackingAndFutureFeatures() {
+        val remote = Json.parseToJsonElement("""{"version":3,"features":{"tiktaktv_tracking":{"connections":{"type":"string","value":"{\"trakt\":{\"access_token\":\"keep\"}}"}},"future_web_feature":{"value":"keep too"},"player_settings":{"keep":false}}}""").jsonObject
+        val updated = SharedSetupCodec.preserveFeature(empty,remote).getValue("features").jsonObject
+        assertEquals(remote.getValue("features").jsonObject["tiktaktv_tracking"],updated["tiktaktv_tracking"])
+        assertEquals(remote.getValue("features").jsonObject["future_web_feature"],updated["future_web_feature"])
+        assertEquals(empty.getValue("features").jsonObject["player_settings"],updated["player_settings"])
+    }
     @Test fun providerDownloadsAreRebuiltWithoutSharingUnselectedServiceCredentials() {
         val setup=Json.parseToJsonElement("""{"liveTv":{"channels":[{"id":"one","url":"https://tv.test/one"}],"xtream":{"server":"https://tv.test","user":"user","password":"pass"},"nativeSettings":{"playlists":{"t":"str","v":"[]"},"vpn_profiles_v1":{"v":"vpn-key"},"usenet_sources_v1_p1":{"v":"usenet-key"}}}}""").jsonObject
         val result=SharedSetupCodec.portable(setup).getValue("liveTv").jsonObject
