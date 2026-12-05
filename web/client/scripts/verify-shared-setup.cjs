@@ -64,6 +64,9 @@ await c.route('https://addon.fixture.invalid/**',r=>{
  if(path.includes('/meta/'))return r.fulfill({json:{meta:fixtureMeta}});
  return r.fulfill({json:{streams:[{name:'Tracking fixture stream',url:providerUrl+'/movie.mp4'}]}});
 });
+// Skip-marker availability is unrelated to account/tracking tests. Keep the
+// fixture independent of the public service's network/CORS availability.
+await c.route('https://api.theintrodb.org/**',r=>r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{}}));
 return c;}
 async function login(c){const p=await c.newPage();p.on('pageerror',e=>console.error('PAGEERROR',e.stack));await p.goto(base);
 const check=p.locator('.check-row input');if(!await check.isChecked())await p.locator('.check-row').click();

@@ -1,0 +1,38 @@
+[Unit]
+Description=TikTakTV web preview
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=tiktaktv-web
+Group=tiktaktv-web
+WorkingDirectory=/opt/tiktaktv-web/current
+Environment=NODE_ENV=production
+Environment=PORT=18000
+Environment=TIKTAKTV_HOST=127.0.0.1
+Environment=TIKTAKTV_ALLOW_PRIVATE_MEDIA=0
+EnvironmentFile=/etc/tiktaktv-web/server.env
+ExecStart=/usr/local/bin/node web/server/dev.mjs
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=tiktaktv-web
+CacheDirectory=tiktaktv-web
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=2G
+CPUQuota=150%
+TasksMax=128
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

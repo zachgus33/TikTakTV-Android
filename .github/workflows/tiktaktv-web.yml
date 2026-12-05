@@ -50,6 +50,11 @@ jobs:
           npm run verify:setup --prefix web/client
           npm run verify:tracking --prefix web/client
           npm run verify:live --prefix web/client
+      - name: Verify the existing VPS Node runtime
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm test --prefix web/client
       - name: Build the deployable website image
         run: |
           docker build -f web/Dockerfile -t tiktaktv-web:preview \
@@ -74,8 +79,14 @@ jobs:
           docker exec tiktaktv-web-check test ! -e /app/web/server/.env
       - name: Package the tested image
         run: docker save tiktaktv-web:preview | gzip > /tmp/tiktaktv-web-image.tar.gz
+      - name: Package the release for an existing Node and FFmpeg host
+        run: |
+          tar -czf /tmp/tiktaktv-web-release.tar.gz LICENSE web/client/dist \
+            web/server/*.mjs web/server/anilist-callback.html web/shared/*.mjs
       - uses: actions/upload-artifact@v7
         with:
-          name: tiktaktv-web-preview-image
-          path: /tmp/tiktaktv-web-image.tar.gz
+          name: tiktaktv-web-preview
+          path: |
+            /tmp/tiktaktv-web-image.tar.gz
+            /tmp/tiktaktv-web-release.tar.gz
           retention-days: 7
