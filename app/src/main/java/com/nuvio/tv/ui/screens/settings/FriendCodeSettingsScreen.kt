@@ -10,9 +10,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -59,6 +62,7 @@ fun FriendCodeSettingsContent(initialFocusRequester:FocusRequester?=null,viewMod
     var code by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     val clipboard=LocalClipboardManager.current
+    val focus=LocalFocusManager.current
     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(14.dp)) {
         SettingsDetailHeader(title="Friend Codes",subtitle="Import once on your account. Your website and TV load the setup when you sign in to the same profile.")
         SettingsGroupCard(modifier=Modifier.fillMaxWidth().weight(1f)) {
@@ -69,7 +73,16 @@ fun FriendCodeSettingsContent(initialFocusRequester:FocusRequester?=null,viewMod
                     textStyle=MaterialTheme.typography.bodyMedium.copy(color=NuvioTheme.colors.TextPrimary),
                     cursorBrush=SolidColor(NuvioTheme.colors.TextPrimary),
                     modifier=(initialFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
-                        .fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(14.dp))
+                        .fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(14.dp)
+                        .onPreviewKeyEvent { event ->
+                            when(event.key) {
+                                Key.DirectionDown,Key.DirectionUp -> {
+                                    if(event.type==KeyEventType.KeyDown) focus.moveFocus(if(event.key==Key.DirectionDown) FocusDirection.Down else FocusDirection.Up)
+                                    true
+                                }
+                                else -> false
+                            }
+                        })
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     Button(onClick={code=clipboard.getText()?.text.orEmpty()},enabled=!busy) { Text("Paste") }
                     Button(onClick={viewModel.importCode(code);code=""},enabled=!busy && code.isNotBlank()) { Text("Apply Friend Code") }
