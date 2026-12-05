@@ -5,6 +5,17 @@ import { integrationGateway } from '../../server/integrations.mjs';
 
 const request = body => new Request('http://localhost/api/integrations', { method: 'POST',
   headers: { origin: 'http://localhost', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+test('sign-in availability requires usable server registrations and never returns private secrets', async () => {
+  const read = async env => (await integrationGateway(request({action:'config'}),{env})).json();
+  const incomplete = await read({TRAKT_CLIENT_ID:'owned-app'});
+  assert.equal(incomplete.trakt.ready,false);
+  assert.equal(incomplete.mdblist.ready,false);
+  assert.equal(incomplete.wetrakr.ready,false);
+  assert.equal(incomplete.publicmetadb.ready,true);
+  const configured = await read({TRAKT_CLIENT_ID:'owned-app',TRAKT_CLIENT_SECRET:'server-secret',SIMKL_CLIENT_ID:'simkl-app',ANILIST_CLIENT_ID:'anilist-app'});
+  assert.equal(configured.trakt.ready,true);assert.equal(configured.simkl.ready,true);assert.equal(configured.anilist.ready,true);
+  assert.equal(JSON.stringify(configured).includes('server-secret'),false);
+});
 test('manually pasted AniList JWTs retain expiry without treating decoding as authorization', () => {
   const token = 'header.' + Buffer.from(JSON.stringify({ exp: 1800000000 })).toString('base64url') + '.signature';
   assert.equal(trackingTokenExpiry(token), 1800000000000);

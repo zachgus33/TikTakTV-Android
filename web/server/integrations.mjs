@@ -27,7 +27,8 @@ export async function integrationGateway(request, options = {}) {
   catch { return json({ error: 'Invalid request.' }, 400); }
   if (input.action === 'config') return json(Object.fromEntries(Object.entries(providers).map(([id, provider]) =>
     [id, { name: provider.name, auth: provider.auth, clientId: text(env[provider.env + '_CLIENT_ID']),
-      ready: provider.auth === 'key' || !!env[provider.env + '_CLIENT_ID'] }])));
+      ready: provider.auth === 'key' || !!text(env[provider.env + '_CLIENT_ID']) &&
+        (id !== 'trakt' || !!text(env.TRAKT_CLIENT_SECRET)) }])));
   const provider = Object.hasOwn(providers, input.provider) ? providers[input.provider] : null;
   if (!provider) return json({ error: 'Unknown tracking service.' }, 400);
   const clientId = text(input.connection?.client_id) || text(env[provider.env + '_CLIENT_ID']);

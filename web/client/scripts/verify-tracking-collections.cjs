@@ -12,6 +12,7 @@ runFixture(async({chrome,fox,safari,context,login,store,manifest,artifacts,impor
   const c=await context(browser,owner);const errors=[];const scrobbles=[];
   await c.route('**/api/integrations',async r=>{
    const input=r.request().postDataJSON();
+   if(input.action==='config')return r.fulfill({json:{trakt:{ready:true},simkl:{ready:true},anilist:{ready:true},mdblist:{ready:false},wetrakr:{ready:false},publicmetadb:{ready:true}}});
    if(input.path==='/users/settings')return r.fulfill({json:{data:{user:{username:'Fixture watcher'}}}});
    if(input.path?.startsWith('/scrobble/')){scrobbles.push({path:input.path,body:input.body});return r.fulfill({json:{data:{action:input.path.split('/').at(-1)}}});}
    return r.fulfill({json:{data:[]}});
@@ -25,6 +26,12 @@ runFixture(async({chrome,fox,safari,context,login,store,manifest,artifacts,impor
   if(name==='Chromium')await p.screenshot({path:path.join(artifacts,'collections-settings.png')});
   await manager.getByRole('button',{name:'Delete Imported collection',exact:true}).click();await manager.getByText('No collections yet.',{exact:false}).waitFor();assert.equal(data.collections.length,0);
   await p.getByRole('button',{name:'Integrations',exact:true}).click();const trakt=p.getByRole('article',{name:'Trakt account',exact:true});
+  await trakt.getByRole('button',{name:'Connect Trakt',exact:true}).waitFor();
+  const mdblist=p.getByRole('article',{name:'MDBList account',exact:true});
+  await mdblist.getByText('Connect MDBList with your API key below.',{exact:true}).waitFor();
+  assert.equal(await mdblist.getByRole('button',{name:'Connect MDBList',exact:true}).count(),0);
+  assert.equal(await mdblist.getByLabel('API key',{exact:true}).isVisible(),true);
+  assert.equal(await p.getByRole('article',{name:'WeTrakr account',exact:true}).getByRole('button',{name:'Connect WeTrakr',exact:true}).count(),0);
   await trakt.getByText('Use your own app or access token',{exact:true}).click();await trakt.getByLabel('Access token',{exact:true}).fill('fixture-access-token');
   setSetupFailure(true);
   const failedSave=p.waitForResponse(response=>response.url().includes('sync_push_profile_settings_blob')&&response.status()===503);

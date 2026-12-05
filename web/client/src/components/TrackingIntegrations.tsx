@@ -11,17 +11,25 @@ export function TrackingIntegrations({ profileIndex, accountId, credentials, rea
   profileIndex: number; accountId: string; credentials: ProviderCredentialRow[]; ready: boolean; onCredentials(rows: ProviderCredentialRow[]): void;
   onImported(data: TrackingImport): Promise<void>;
 }) {
+  const [available, setAvailable] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    let current = true;
+    integrationRequest({action:'config'}).then(config => {
+      if (current) setAvailable(Object.fromEntries(TRACKERS.map(service => [service.id, config[service.id]?.ready === true])));
+    }).catch(() => { if (current) setAvailable({}); });
+    return () => { current = false; };
+  }, []);
   return <section className="tracking-integrations" aria-label="Tracking accounts">
     <h2>Watch history &amp; lists</h2>
     <p>Connect your accounts to bring in your watchlist, watched history and saved playback progress.</p>
     <div className="tracking-grid">{TRACKERS.map(service => <TrackingCard key={service.id + ':' + accountId + ':' + profileIndex}
-      service={service} profileIndex={profileIndex} accountId={accountId} ready={ready} connection={connectionFor(credentials, service.id)}
+      service={service} profileIndex={profileIndex} accountId={accountId} ready={ready} signInAvailable={available === null ? undefined : available[service.id] === true} connection={connectionFor(credentials, service.id)}
       savedApiKey={service.id === 'mdblist' ? String(credentials.find(row => row.provider === 'mdblist')?.credentialJson.api_key || '') : ''}
       onCredentials={onCredentials} onImported={onImported} />)}</div>
   </section>;
 }
-function TrackingCard({ service, profileIndex, accountId, connection, ready, savedApiKey, onCredentials, onImported }: {
-  service: typeof TRACKERS[number]; profileIndex: number; accountId: string; connection: TrackingConnection; savedApiKey: string; ready: boolean;
+function TrackingCard({ service, profileIndex, accountId, connection, ready, signInAvailable, savedApiKey, onCredentials, onImported }: {
+  service: typeof TRACKERS[number]; profileIndex: number; accountId: string; connection: TrackingConnection; savedApiKey: string; ready: boolean; signInAvailable: boolean | undefined;
   onCredentials(rows: ProviderCredentialRow[]): void; onImported(data: TrackingImport): Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -179,7 +187,8 @@ function TrackingCard({ service, profileIndex, accountId, connection, ready, sav
         catch(error){if(generation.current===current)setMessage(error instanceof Error?error.message:'Could not save this connection. Retry.');}
         finally{if(generation.current===current)setBusy(false);}
       }}>Retry saving connection</button>}
-      {service.auth !== 'key' && <button className="secondary" disabled={busy || !ready} onClick={() => void connect()}><Link2 size={16} />Connect {service.name}</button>}
+      {service.auth !== 'key' && (signInAvailable || clientId.trim()) && <button className="secondary" disabled={busy || !ready} onClick={() => void connect()}><Link2 size={16} />Connect {service.name}</button>}
+      {service.auth !== 'key' && signInAvailable === false && !clientId.trim() && <p>{apiKeyMode ? 'Connect MDBList with your API key below.' : service.name + ' sign-in is not available on this server yet. You can connect an existing access token below.'}</p>}
       {pairing && <div className="tracking-pairing">{pairing.user_code && <strong>{pairing.user_code}</strong>}
         <a href={pairing.verification_uri} target="_blank" rel="noreferrer">Approve on {service.name}<ExternalLink size={14} /></a>
         <button className="secondary" onClick={() => { generation.current++;clearTimeout(pollTimer.current);cancelPending();setPairing(null);setBusy(false);setMessage('Sign-in cancelled.'); }}>Cancel sign-in</button></div>}
