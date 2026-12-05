@@ -70,7 +70,7 @@ fun IptvIconToggle(enabled: Boolean, busy: Boolean, onToggle: (Boolean) -> Unit)
                 Text("Show \"+ IPTV\" on the icon", color = NuvioTheme.colors.TextPrimary)
                 Text(
                     if (enabled) "On: the TikTakTV icon and banner in your chosen color"
-                    else "Off: Nuvio's original icons, in your chosen color",
+                    else "Off: standard TikTakTV icons, in your chosen color",
                     color = NuvioTheme.colors.TextSecondary,
                     style = androidx.tv.material3.MaterialTheme.typography.bodySmall
                 )

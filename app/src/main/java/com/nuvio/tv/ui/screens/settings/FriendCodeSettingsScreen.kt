@@ -71,6 +71,7 @@ fun FriendCodeSettingsContent(initialFocusRequester:FocusRequester?=null,viewMod
                     modifier=(initialFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                         .fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(14.dp))
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Button(onClick={code=clipboard.getText()?.text.orEmpty()},enabled=!busy) { Text("Paste") }
                     Button(onClick={viewModel.importCode(code);code=""},enabled=!busy && code.isNotBlank()) { Text("Apply Friend Code") }
                     Button(onClick=viewModel::sync,enabled=!busy) { Text("Sync now") }
                 }

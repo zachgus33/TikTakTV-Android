@@ -259,7 +259,7 @@ internal fun GuideMultiviewButton(modifier: Modifier = Modifier, onOpen: () -> U
     val shape = RoundedCornerShape(10.dp)
     val tint = focusedTextColor(focused)
     Box(
-        modifier.size(34.dp).clip(shape).background(cell.background)
+        modifier.width(116.dp).height(34.dp).clip(shape).background(cell.background)
             .border(if (focused) 2.dp else 1.dp, if (focused) cell.border else GuideGlassEdge, shape)
             .semantics { contentDescription = "Multiview" }
             .onFocusChanged { focused = it.isFocused }
@@ -275,13 +275,16 @@ internal fun GuideMultiviewButton(modifier: Modifier = Modifier, onOpen: () -> U
             ),
         contentAlignment = Alignment.Center
     ) {
-        androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
-            val gap = 2.dp.toPx()
-            val tile = (size.width - gap) / 2f
-            for (row in 0..1) for (column in 0..1) {
-                drawRect(tint, androidx.compose.ui.geometry.Offset(column * (tile + gap), row * (tile + gap)),
-                    androidx.compose.ui.geometry.Size(tile, tile))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+                val gap = 2.dp.toPx()
+                val tile = (size.width - gap) / 2f
+                for (row in 0..1) for (column in 0..1) {
+                    drawRect(tint, androidx.compose.ui.geometry.Offset(column * (tile + gap), row * (tile + gap)),
+                        androidx.compose.ui.geometry.Size(tile, tile))
+                }
             }
+            LiveText("Multiview", color = tint, size = 12.sp, weight = FontWeight.SemiBold)
         }
     }
 }
