@@ -22,7 +22,9 @@ The registered production callback cannot automatically complete sign-in on a lo
 
 `/anilist-tv-callback.html` is served separately and prepares the existing `tiktaktv://anilist/auth` app link. It never sends TV tokens into a web profile. The Android fork now handles this URI and verifies the account against the pending TV sign-in. Its local phone/PIN option works without deploying the new website callback. See the root README for native setup. WeTrakr registration is deferred to the owner.
 
-The six tracking cards provide connection verification, explicit list/history/resume import and optional playback reporting. Imports merge with local data and preserve newer local progress. AniList playback updates currently require an exact AniList content ID; this is not complete Android tracking feature parity. Native-only VPN, DVR and download behavior is not provided by this web build.
+The six tracking cards provide connection verification and explicit list/history/resume import. Trakt scrobbling is always automatic while connected, including existing connections that previously stored a disabled reporting flag. Playing, pause and resume reports do not depend on Continue Watching writes succeeding. Other services retain their reporting preference. Imports merge with local data and preserve newer local progress. AniList playback updates currently require an exact AniList content ID; this is not complete Android tracking feature parity. Native-only VPN, DVR and download behavior is not provided by this web build.
+
+Settings → Content & discovery → Collections supports JSON file/paste import, preview, export, refresh and deletion for the active profile. Imports retain full Nuvio collection/folder/source records and update matching collection IDs. The TV settings entry opens the native Collections manager. Collection changes update the account setup shared by the website and TV.
 
 Save TMDB and MDBList metadata keys in Settings → Integrations. Saving a key enables its enrichment setting; its master switch can still be disabled explicitly. TMDB accepts both API keys and API Read Access Tokens. MDBList metadata ratings and MDBList tracking are separate account controls.
 
@@ -38,7 +40,7 @@ Failed account writes keep a scoped local outbox and can retry after restart. Th
 
 Playback sources register with the same-origin media relay, which preserves byte ranges and rewrites HLS playlists. Unsupported audio tracks can use server conversion while the browser decodes video. This does not add every video codec to every browser. Streams still need valid provider credentials, reachable upstream hosts, and playable video. The server refuses private network sources unless `TIKTAKTV_ALLOW_PRIVATE_MEDIA=1` is set intentionally for a local IPTV source.
 
-Channels, guide listings and playback progress are kept in browser storage. Cached guides appear while updates download and parse in a worker. Sports matching uses the full channel list, guide titles/subtitles/descriptions, team aliases, broadcaster names and explicit saved links. A schedule feed alone cannot prove which provider channel carries a game; broadcaster and dedicated team-feed suggestions are labeled “check listing.”
+Channels, guide listings and playback progress are kept in browser storage. Provider API and playlist downloads use the same-origin relay, including HTTP sources and providers without CORS headers. Playlist downloads retain original channel URLs and resolve relative paths against the final redirected source, rather than saving expiring playback relay URLs. Cached guides appear while updates download and parse in a worker. Sports matching uses the full channel list, guide titles/subtitles/descriptions, team aliases, broadcaster names and explicit saved links. A schedule feed alone cannot prove which provider channel carries a game; broadcaster and dedicated team-feed suggestions are labeled “check listing.”
 
 ## Verification
 
@@ -49,8 +51,9 @@ npm run build --prefix web/client
 npm exec --prefix web/client -- playwright install chromium firefox
 # With the local server running on port 8000 and TIKTAKTV_ALLOW_PRIVATE_MEDIA=1 for its local provider fixture:
 npm run verify:setup --prefix web/client
+npm run verify:tracking --prefix web/client
 ```
 
-The setup browser check uses a controlled account-backend fixture and independent browser contexts; it does not sign into a real user account. It verifies Chromium → Firefox restore, native-format → web restore, mobile restore, rebuilding channels from a saved provider login, account separation, retained TV settings and failed-upload recovery after reload. Screenshots are saved to `/tmp/tiktaktv-shared-setup` (override with `TIKTAKTV_BROWSER_ARTIFACTS`).
+The setup browser check uses a controlled account-backend fixture and independent browser contexts; it does not sign into a real user account. It verifies Chromium → Firefox restore, native-format → web restore, mobile restore, rebuilding channels from a saved provider login and redirected playlist with direct browser access blocked, account separation, retained TV settings and failed-upload recovery after reload. Screenshots are saved to `/tmp/tiktaktv-shared-setup` (override with `TIKTAKTV_BROWSER_ARTIFACTS`). The tracking check imports/deletes complete collections and exercises Trakt start, pause and rapid resume in Chromium and Firefox while progress-saving requests fail. Its API requests use a controlled fixture, not the owner's Trakt account.
 
 Browser checks cover desktop Chromium and Firefox plus a mobile Chromium viewport. They exercise add-on catalogs, metadata, library, Friend Code export, sports rows/logos/follows, sports-first Multiview, full-playlist matching, streamed/cached guides, a real no-CORS media fixture, unsupported audio conversion, and Continue Watching after reload. These are development checks, not certification on physical iOS or Fire TV devices. Production remains a separate deployment.

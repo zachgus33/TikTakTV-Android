@@ -37,17 +37,7 @@ window.XtreamSetup = (() => {
   }
 
   async function read(url) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
-    try {
-      const result = await fetch(url, {
-        cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal
-      });
-      if (!result.ok) throw new Error('Provider request failed.');
-      return result;
-    } finally {
-      clearTimeout(timeout);
-    }
+    return (await readProviderSource(url)).response;
   }
 
   async function api(account, action, extra) {

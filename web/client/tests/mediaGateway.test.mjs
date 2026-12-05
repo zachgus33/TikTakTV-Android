@@ -56,6 +56,11 @@ test('media relay preserves ranges, decoded guides, HLS children and redirect cr
     assert.match(playlist, /URI="\/api\/media\/[a-f0-9]+\/stream.bin"/);
     const segment = playlist.split('\n').find(line=>line.startsWith('/api/media/'));
     assert.deepEqual(Buffer.from(await (await mediaGateway(new Request(origin+segment))).arrayBuffer()),bytes);
+    const sourcePath = (await register('/master.m3u8')).replace(/\/stream\.[^/]+$/, '/source');
+    const original = await mediaGateway(new Request(origin+sourcePath));
+    assert.equal(original.headers.get('content-location'),'http://127.0.0.1:'+source.address().port+'/master.m3u8');
+    assert.equal(await original.text(),'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXTINF:4,\nsegment.ts\n',
+      'saved provider playlists must not contain expiring media capabilities');
     const redirect = await mediaGateway(new Request(origin+await register('/redirect',{Authorization:'Bearer explicit',Cookie:'explicit=cookie'})));
     assert.equal(await redirect.text(),'redirected');
     assert.deepEqual(credentials,{authorization:undefined,cookie:undefined});

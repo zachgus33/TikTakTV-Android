@@ -8,6 +8,12 @@ const state=new Map();let failWrites=false;let failProgressWrites=false;let prov
 const provider=http.createServer((request,response)=>{
  response.setHeader('Access-Control-Allow-Origin','*');
  const url=new URL(request.url,'http://fixture');
+ if(url.pathname==='/playlist'){
+  response.writeHead(302,{Location:'/lists/playlist.m3u8'}).end();return;
+ }
+ if(url.pathname==='/lists/playlist.m3u8'){
+  response.writeHead(200,{'Content-Type':'application/x-mpegurl'}).end('#EXTM3U\n#EXTINF:-1 tvg-id="playlist.sports" group-title="Sports",Playlist Sports\nsports.m3u8\n');return;
+ }
  if(mediaFile && url.pathname==='/movie.mp4'){
   const bytes=fs.readFileSync(mediaFile);const range=/bytes=(\d+)-(\d*)/.exec(request.headers.range||'');
   const start=range?Number(range[1]):0,end=range&&range[2]?Math.min(Number(range[2]),bytes.length-1):bytes.length-1;
@@ -25,6 +31,8 @@ const provider=http.createServer((request,response)=>{
 });
 function store(owner){if(!state.has(owner))state.set(owner,{blobs:{},addons:[],credentials:[],collections:[]});return state.get(owner)}
 async function context(browser,owner,options={}){const c=await browser.newContext({viewport:{width:1365,height:900},serviceWorkers:'block',...options});
+// A provider with no browser access must still restore through the server.
+await c.route(providerUrl+'/**',r=>r.abort('accessdenied'));
 await c.route(backend+'/**',async r=>{const path=new URL(r.request().url()).pathname;const data=r.request().postDataJSON()||{};const s=store(owner);let value=[];
 if(path.startsWith('/auth/'))value={access_token:'fixture-access-'+owner,refresh_token:'fixture-refresh-'+owner,user:{id:owner,email:owner+'@fixture.test'}};
 else if(path.endsWith('sync_push_watch_progress')&&failProgressWrites)return r.fulfill({status:503,json:{message:'Progress fixture offline'}});
@@ -78,6 +86,11 @@ await p.getByRole('button',{name:'Sync now',exact:true}).click();
 await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.exportSetup().liveTv?.channels.some(row=>row.name==='Provider Sports'));
 assert.equal(doc('alice').setup.liveTv.channels.length,0);
 await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.exportSetup().liveTv?.programs.some(([id,rows])=>rows.some(row=>row.name==='Fixture sports programme')));
+nativeWrite('alice',{liveTv:{channels:[],hydrateFromSources:true,playlistUrl:providerUrl+'/playlist',guideUrl:'',favorites:[],calendar:[]}});
+await p.getByRole('button',{name:'Sync now',exact:true}).click();
+await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.exportSetup().liveTv?.channels.some(row=>row.name==='Playlist Sports'));
+assert.equal(await p.frames()[1].evaluate(()=>exportSetup().liveTv.channels.find(row=>row.name==='Playlist Sports').url),providerUrl+'/lists/sports.m3u8');
+assert.equal(doc('alice').setup.liveTv.channels.length,0,'provider source setup must not save expiring relay URLs');
 failWrites=true;await importCode(p,{torbox:{apiKey:'offline-key'}});await p.getByText('Account sync unavailable.',{exact:false}).waitFor();await p.reload();await p.locator('#boot-splash').waitFor({state:'hidden'});await p.locator(p.viewportSize().width<760?'.bottom-nav':'.rail').getByRole('button',{name:'Friend Code',exact:true}).click();await p.getByText('Account sync unavailable.',{exact:false}).waitFor();failWrites=false;await p.getByRole('button',{name:'Sync now',exact:true}).click();await p.getByText('Setup synced with your account.',{exact:false}).waitFor();assert.equal(doc('alice').setup.torbox.apiKey,'offline-key');
 const phone=await context(chrome,'alice',devices['Pixel 7']);const mobile=await login(phone);assert.equal(await mobile.frameLocator('iframe').locator('#torboxKey').inputValue(),'offline-key');assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await mobile.screenshot({path:path.join(artifacts,'shared-account-phone.png')});await phone.close();
 await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});console.log('PASS Chromium -> independent Firefox account restore; native-format -> web restore; account isolation; mobile restore; provider-channel and guide rebuild; retained TV settings; failed save persists across reload and retries.');

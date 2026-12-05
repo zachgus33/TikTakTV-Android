@@ -346,9 +346,9 @@ document.getElementById('sourceForm').addEventListener('submit', async event => 
     if (/\.m3u8?$/i.test(url.pathname) || url.searchParams.get('type')?.startsWith('m3u')) {
       request = new AbortController();
       status.textContent = 'Opening source…';
-      let response;
+      let response, sourceUrl;
       try {
-        response = await fetch(url, { signal: request.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+        ({ response, sourceUrl } = await readProviderSource(url, { signal: request.signal }));
       } catch (error) {
         if (current !== operation) return;
         if (/\.m3u8$/i.test(url.pathname)) {
@@ -361,7 +361,7 @@ document.getElementById('sourceForm').addEventListener('submit', async event => 
       const content = await response.text();
       if (current !== operation) return;
       if (/^#EXT-X-/m.test(content)) play(url, 'Live stream', true);
-      else loadChannels(content, response.url || url.href);
+      else loadChannels(content, sourceUrl || url.href);
     } else {
       play(url, 'Live stream', false);
     }
@@ -606,9 +606,8 @@ function applySetup(setup) {
         let entries;
         if (setup.liveTv.xtream?.live) entries = await XtreamSetup.savedChannels();
         else {
-          const response = await fetch(mediaUrl(setup.liveTv.playlistUrl), {credentials:'omit',referrerPolicy:'no-referrer'});
-          if (!response.ok) throw new Error();
-          entries = parsePlaylist(await response.text(),response.url || setup.liveTv.playlistUrl);
+          const { response, sourceUrl } = await readProviderSource(mediaUrl(setup.liveTv.playlistUrl));
+          entries = parsePlaylist(await response.text(),sourceUrl);
         }
         if (hydration !== setupHydration) return;
         if (!entries.length) throw new Error('No saved channels available.');

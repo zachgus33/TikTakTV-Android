@@ -22,9 +22,15 @@ export function CollectionsManager({profileIndex,collections,onSaved}:{profileIn
   function review(value:string){setText(value);try{const rows=parseCollectionImport(value);setPreview(rows);setMessage('Review the import, then apply it. Existing collection IDs will be updated.');}catch(error){setPreview(null);setMessage((error as Error).message);}}
   async function file(file:File|undefined){if(!file)return;const current=generation.current;if(file.size>8*1024*1024){setMessage('The collection file exceeds 8 MB.');return;}try{const value=await file.text();if(generation.current===current)review(value);}catch{setMessage('Could not read that collection file.');}}
   function exportJson(){const url=URL.createObjectURL(new Blob([JSON.stringify(collections,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='TikTakTV-collections.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  async function refresh(){
+    const current=++generation.current;setBusy(true);
+    try{const rows=await loadCollections(profileIndex);if(generation.current===current){onSaved(rows);setMessage('Collections refreshed.');}}
+    catch{if(generation.current===current)setMessage('Could not refresh collections.');}
+    finally{if(generation.current===current)setBusy(false);}
+  }
   return <section className="collections-manager" aria-label="Manage collections">
     <div className="collection-manager-heading"><div><h2>Collections</h2><p>Import your Nuvio collections, or remove collections from this profile.</p></div><div className="collection-manager-actions">
-      <button className="secondary" disabled={busy} onClick={async()=>{setBusy(true);try{onSaved(await loadCollections(profileIndex));setMessage('Collections refreshed.');}catch{setMessage('Could not refresh collections.');}finally{setBusy(false);}}}>Refresh</button>
+      <button className="secondary" disabled={busy} onClick={()=>void refresh()}>Refresh</button>
       <button className="secondary" disabled={busy||!collections.length} onClick={exportJson}><Download size={16}/>Export JSON</button>
       <button className="danger" disabled={busy||!collections.length} onClick={()=>setDeleteAll(true)}><Trash2 size={16}/>Delete all</button>
     </div></div>

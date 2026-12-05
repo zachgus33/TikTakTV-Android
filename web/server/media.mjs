@@ -97,8 +97,10 @@ export async function mediaGateway(request) {
     headers.delete('content-length');
     headers.set('X-Content-Decoded', upstream.headers.get('content-encoding'));
   }
+  const sourceRead = path.endsWith('/source');
+  if (sourceRead) headers.set('Content-Location', target);
   if (request.method === 'HEAD') return new Response(null, { status: upstream.status, headers });
-  const hls = /\.m3u8(?:$|\?)/i.test(target) || /mpegurl/i.test(headers.get('content-type') || '');
+  const hls = !sourceRead && (/\.m3u8(?:$|\?)/i.test(target) || /mpegurl/i.test(headers.get('content-type') || ''));
   if (upstream.ok && hls) {
     let body = '';
     const reader = upstream.body.getReader();
