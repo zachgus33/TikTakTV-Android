@@ -30,6 +30,7 @@ function TrackingCard({ service, profileIndex, accountId, connection, ready, sav
   const [tokenClientId, setTokenClientId] = useState('');
   const [token, setToken] = useState(savedApiKey);
   const [tokenLink, setTokenLink] = useState<{ uri: string; clientId: string } | null>(null);
+  const [unsavedConnection, setUnsavedConnection] = useState<TrackingConnection | null>(null);
   const apiKeyMode = service.auth === 'key' || service.id === 'mdblist';
   const [pairing, setPairing] = useState<{ user_code: string; verification_uri: string; expires: number } | null>(null);
   const generation = useRef(0);
@@ -91,9 +92,12 @@ function TrackingCard({ service, profileIndex, accountId, connection, ready, sav
   async function verify(value: TrackingConnection, current: number) {
     const username = await verifyTracking(service.id, value);
     if (generation.current !== current) return;
-    await save({ ...value, username, enabled: service.id === 'trakt' || value.enabled !== false,
-      expires_at: value.expires_at || (service.id === 'anilist' ? trackingTokenExpiry(value.access_token || '') : undefined) }, current);
+    const verified={ ...value, username, enabled: service.id === 'trakt' || value.enabled !== false,
+      expires_at: value.expires_at || (service.id === 'anilist' ? trackingTokenExpiry(value.access_token || '') : undefined) };
+    setUnsavedConnection(verified);
+    await save(verified, current);
     if (generation.current !== current) return;
+    setUnsavedConnection(null);
     setPairing(null);setMessage('Connected as ' + username + '. Import your lists and progress below.');
   }
   async function useToken() {
@@ -107,6 +111,7 @@ function TrackingCard({ service, profileIndex, accountId, connection, ready, sav
   }
   async function connect() {
     const current = ++generation.current;clearTimeout(pollTimer.current);setBusy(true);setMessage('Opening sign-in…');
+    setUnsavedConnection(null);
     try {
       const state = crypto.randomUUID();
       const result = await integrationRequest({ action: 'begin', provider: service.id, state, connection: { client_id: clientId } });
@@ -168,6 +173,12 @@ function TrackingCard({ service, profileIndex, accountId, connection, ready, sav
         <button className="secondary" disabled={busy} onClick={async () => { const current = ++generation.current;setBusy(true);
           try { await save({}, current);setMessage('Disconnected from this profile.'); } catch { setMessage('Could not disconnect.'); } finally { setBusy(false); } }}><Unplug size={16} />Disconnect</button></div>
     </> : <>
+      {unsavedConnection && <button className="secondary" disabled={busy || !ready} onClick={async()=>{
+        const current=++generation.current;setBusy(true);
+        try {await save(unsavedConnection,current);if(generation.current===current){setUnsavedConnection(null);setPairing(null);setMessage('Connected. Your account connection is saved.');}}
+        catch(error){if(generation.current===current)setMessage(error instanceof Error?error.message:'Could not save this connection. Retry.');}
+        finally{if(generation.current===current)setBusy(false);}
+      }}>Retry saving connection</button>}
       {service.auth !== 'key' && <button className="secondary" disabled={busy || !ready} onClick={() => void connect()}><Link2 size={16} />Connect {service.name}</button>}
       {pairing && <div className="tracking-pairing">{pairing.user_code && <strong>{pairing.user_code}</strong>}
         <a href={pairing.verification_uri} target="_blank" rel="noreferrer">Approve on {service.name}<ExternalLink size={14} /></a>

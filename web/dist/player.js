@@ -39,7 +39,7 @@ function setupChanged() {
   window.dispatchEvent(new Event('setupchanged'));
   if (parent !== window && !window.applyingAccountSetup && window.accountSetupReady) {
     clearTimeout(window.accountSetupTimer);
-    window.accountSetupTimer = setTimeout(() => parent.postMessage({type:'tiktaktv:setup-changed',setup:exportSetup(true)},location.origin),300);
+    window.accountSetupTimer = setTimeout(() => postToParent({type:'tiktaktv:setup-changed',setup:exportSetup(true)}),300);
   }
 }
 
@@ -644,7 +644,7 @@ applyCode.addEventListener('click', () => {
   if (!pendingSetup) return;
   applySetup(pendingSetup);
   if (parent !== window && pendingSetup.addons) {
-    parent.postMessage({ type: 'tiktaktv:import-addons', addons: pendingSetup.addons }, location.origin);
+    postToParent({ type: 'tiktaktv:import-addons', addons: pendingSetup.addons });
   }
   clearReview();
   codeField.value = '';
@@ -757,5 +757,8 @@ window.addEventListener('message', async event => {
     if (Object.keys(raw).length) applySetup(importableSetup(raw));
     window.accountSetupReady = true;
   } catch { showCodeStatus('The saved account setup could not be applied. Your local setup is kept.'); }
-  finally { window.applyingAccountSetup = false; }
+  finally {
+    window.applyingAccountSetup = false;
+    postToParent({type:'tiktaktv:account-setup-applied'});
+  }
 });

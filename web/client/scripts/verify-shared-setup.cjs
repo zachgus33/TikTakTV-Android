@@ -42,7 +42,10 @@ else if(path.endsWith('sync_pull_profiles'))value=[{id:owner+'-1',user_id:owner,
 else if(path.endsWith('sync_pull_profile_settings_blob'))value=s.blobs[data.p_profile_id+':'+data.p_platform]?[{settings_json:s.blobs[data.p_profile_id+':'+data.p_platform]}]:[];
 else if(path.endsWith('sync_push_profile_settings_blob')){if(failWrites && data.p_platform==='tv')return r.fulfill({status:503,json:{message:'Fixture offline'}});s.blobs[data.p_profile_id+':'+data.p_platform]=data.p_settings_json;value=null;}
 else if(path.endsWith('sync_pull_provider_credentials'))value=s.credentials;
-else if(path.endsWith('sync_push_provider_credentials')){s.credentials=data.p_credentials;value=null;}
+else if(path.endsWith('sync_push_provider_credentials')){
+ if(data.p_credentials.some(row=>row.provider.startsWith('tracking:')))return r.fulfill({status:400,json:{message:'unsupported provider credential: tracking:trakt'}});
+ s.credentials=data.p_credentials;value=null;
+}
 else if(path.endsWith('sync_pull_collections'))value=[{collections_json:s.collections}];
 else if(path.endsWith('sync_push_collections')){s.collections=data.p_collections_json;value=null;}
 else if(path.endsWith('sync_push_addons')){s.addons=data.p_addons;value=null;}
@@ -70,7 +73,16 @@ await p.locator(p.viewportSize().width<760?'.bottom-nav':'.rail').getByRole('but
 await p.getByText('Setup synced with your account.',{exact:false}).waitFor();return p;}
 function doc(owner){return JSON.parse(store(owner).blobs['1:tv'].features.tiktaktv_shared_setup.document.value)}
 function nativeWrite(owner,patch){const s=store(owner);const blob=s.blobs['1:tv']||{version:3,features:{}};const old=blob.features.tiktaktv_shared_setup?JSON.parse(blob.features.tiktaktv_shared_setup.document.value).setup:{};blob.features.tiktaktv_shared_setup={document:{type:'string',value:JSON.stringify({version:1,ownerId:owner,revision:'native-'+Date.now(),setup:{...old,...patch}})}};s.blobs['1:tv']=blob;}
-async function importCode(p,setup){const f=p.frameLocator('iframe');await f.locator('#friendCode').fill('TTTV1.'+Buffer.from(JSON.stringify(setup)).toString('base64url'));await f.locator('#previewCode').click();await f.locator('#applyCode').click();}
+async function importCode(p,setup){
+ const f=p.frameLocator('iframe'),field=f.locator('#friendCode');
+ const code='TTTV1.'+Buffer.from(JSON.stringify(setup)).toString('base64url');
+ // Firefox needs a pointer focus when returning to a previously hidden frame.
+ await field.click();await field.fill(code);
+ assert.equal(await field.inputValue(),code,'Friend Code input must retain the complete pasted code');
+ await f.locator('#previewCode').click();
+ if(await f.locator('#applyCode').isHidden())throw new Error('Friend Code review failed: '+await f.locator('#codeStatus').textContent());
+ await f.locator('#applyCode').click();
+}
 async function runFixture(check){await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));providerUrl='http://127.0.0.1:'+provider.address().port;const chrome=await chromium.launch(),fox=await firefox.launch();let safari;
 try{if(process.env.TIKTAKTV_TEST_WEBKIT==='1')safari=await webkit.launch(process.env.TIKTAKTV_WEBKIT_EXECUTABLE?{executablePath:process.env.TIKTAKTV_WEBKIT_EXECUTABLE}:{});
 await check({chrome,fox,safari,context,login,store,nativeWrite,doc,importCode,manifest,artifacts,providerUrl});
@@ -116,4 +128,4 @@ await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});con
 await a.close();await b.close();await other.close();
 }
 if(require.main===module)runFixture(verifySetup).catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={runFixture,setMediaFile:value=>{mediaFile=value;},setFixtureMeta:value=>{fixtureMeta=value;},setProgressFailure:value=>{failProgressWrites=value;}};
+module.exports={runFixture,setMediaFile:value=>{mediaFile=value;},setFixtureMeta:value=>{fixtureMeta=value;},setProgressFailure:value=>{failProgressWrites=value;},setSetupFailure:value=>{failWrites=value;}};

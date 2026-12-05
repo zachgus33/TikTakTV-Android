@@ -1,5 +1,6 @@
 import { sharedSetupFromBlob, withSharedSetup, mergeSharedSetup, type PortableSetup, type SharedSetup } from "./sharedSetup";
 import { deviceRequest, deviceSession } from "./deviceAccount";
+import { accountCredentialRows, mergeTrackingCredentials, withTrackingCredential } from './trackingCredentials';
 import type {
   Collection,
   CollectionFolder,
@@ -551,6 +552,8 @@ export async function verifyProfilePin(
 export async function loadProviderCredentials(
   profileIndex: number,
 ): Promise<ProviderCredentialRow[]> {
+  const expected=activeSession;
+  if(!expected)throw new Error('Sign in first.');
   // Match the official client: create any provider rows that do not exist yet
   // before pulling the authoritative remote snapshot. The seed RPC only fills
   // missing rows, so existing/unknown credentials are never overwritten.
@@ -565,11 +568,13 @@ export async function loadProviderCredentials(
     p_credentials: providerCredentialPayload(seedRows),
     p_origin_client_id: CLIENT_ID,
   });
-  return decodeProviderCredentials(
-    await rpc<unknown>("sync_pull_provider_credentials", {
-      p_profile_id: profileIndex,
-    }),
-  );
+  if(activeSession!==expected)throw new Error('Account changed while loading credentials.');
+  const [rows,blob] = await Promise.all([
+    rpc<unknown>("sync_pull_provider_credentials", {p_profile_id: profileIndex}),
+    loadTvSettings(profileIndex),
+  ]);
+  if(activeSession!==expected)throw new Error('Account changed while loading credentials.');
+  return mergeTrackingCredentials(decodeProviderCredentials(rows),blob);
 }
 
 /**
@@ -593,9 +598,12 @@ export async function updateProviderCredential(
 
 export async function updateTrackingConnection(profileIndex: number, provider: string,
   connection: Record<string, unknown>): Promise<ProviderCredentialRow[]> {
-  const name = 'tracking:' + provider;
-  return changeProviderCredentials(profileIndex, current => current.filter(row => row.provider !== name)
-    .concat({ provider: name, credentialJson: connection }));
+  const expected=activeSession;
+  await changeTvSettings(profileIndex, async blob => ({
+    blob: withTrackingCredential(blob,provider,connection),result:undefined,
+  }));
+  if(activeSession!==expected)throw new Error('Account changed while saving this connection.');
+  return loadProviderCredentials(profileIndex);
 }
 
 function changeProviderCredentials(profileIndex: number,
@@ -609,7 +617,7 @@ function changeProviderCredentials(profileIndex: number,
   }, async rows => {
     ensureOwner();
     await rpc('sync_push_provider_credentials', { p_profile_id: profileIndex,
-      p_credentials: providerCredentialPayload(rows), p_origin_client_id: CLIENT_ID });
+      p_credentials: providerCredentialPayload(accountCredentialRows(rows)), p_origin_client_id: CLIENT_ID });
   }, change);
 }
 
@@ -1372,25 +1380,38 @@ export async function loadSharedAccountSetup(profileIndex: number): Promise<Shar
   const blob = typeof raw === "string" ? JSON.parse(raw) : raw ?? emptySettingsBlob();
   return sharedSetupFromBlob(blob, owner);
 }
-let sharedSetupQueue: Promise<unknown> = Promise.resolve();
-export function saveSharedAccountSetup(profileIndex: number, patch: PortableSetup): Promise<SharedSetup> {
+async function loadTvSettings(profileIndex: number): Promise<SettingsBlob> {
   const expected = activeSession;
-  const operation = sharedSetupQueue.catch(() => {}).then(async () => {
-    if (!expected || activeSession !== expected) throw new Error("Account changed before setup could be saved.");
-    const owner = await sharedSetupOwner(expected);
-    const rows = await rpc<Array<{settings_json: SettingsBlob | string}>>("sync_pull_profile_settings_blob", {
-      p_profile_id: profileIndex, p_platform: "tv",
-    });
-    if (activeSession !== expected) throw new Error("Account changed before setup could be saved.");
-    const raw = rows?.[0]?.settings_json;
-    const blob = typeof raw === "string" ? JSON.parse(raw) : raw ?? emptySettingsBlob();
-    const document = mergeSharedSetup(sharedSetupFromBlob(blob, owner), owner, patch, crypto.randomUUID());
-    await rpc("sync_push_profile_settings_blob", {p_profile_id:profileIndex,p_platform:"tv",p_settings_json:withSharedSetup(blob,document),p_origin_client_id:CLIENT_ID});
-    if (activeSession !== expected) throw new Error("Account changed while saving setup.");
-    return document;
+  if (!expected) throw new Error('Sign in first.');
+  const rows = await rpc<Array<{settings_json: SettingsBlob | string}>>('sync_pull_profile_settings_blob', {
+    p_profile_id:profileIndex,p_platform:'tv',
   });
-  sharedSetupQueue = operation;
+  if (activeSession !== expected) throw new Error('Account changed while loading settings.');
+  const raw=rows?.[0]?.settings_json;
+  return typeof raw==='string'?JSON.parse(raw):raw??emptySettingsBlob();
+}
+let tvSettingsQueue: Promise<unknown> = Promise.resolve();
+function changeTvSettings<T>(profileIndex: number,
+  change: (blob: SettingsBlob, expected: Session) => Promise<{blob:SettingsBlob,result:T}>): Promise<T> {
+  const expected=activeSession;
+  const operation=tvSettingsQueue.catch(()=>{}).then(async()=>{
+    if (!expected || activeSession!==expected) throw new Error('Account changed before settings could be saved.');
+    const blob=await loadTvSettings(profileIndex);
+    const next=await change(blob,expected);
+    if (activeSession!==expected) throw new Error('Account changed before settings could be saved.');
+    await rpc('sync_push_profile_settings_blob',{p_profile_id:profileIndex,p_platform:'tv',p_settings_json:next.blob,p_origin_client_id:CLIENT_ID});
+    if (activeSession!==expected) throw new Error('Account changed while saving settings.');
+    return next.result;
+  });
+  tvSettingsQueue=operation;
   return operation;
+}
+export function saveSharedAccountSetup(profileIndex: number, patch: PortableSetup): Promise<SharedSetup> {
+  return changeTvSettings(profileIndex,async(blob,expected)=>{
+    const owner=await sharedSetupOwner(expected);
+    const document=mergeSharedSetup(sharedSetupFromBlob(blob,owner),owner,patch,crypto.randomUUID());
+    return {blob:withSharedSetup(blob,document),result:document};
+  });
 }
 
 export async function saveCollections(profileIndex:number,collections:Collection[]):Promise<Collection[]> {

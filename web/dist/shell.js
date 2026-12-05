@@ -1,5 +1,11 @@
 'use strict';
 
+function postToParent(message) {
+  const bridge = new URLSearchParams(location.search).get('bridge');
+  if(parent===window || !bridge)return;
+  parent.postMessage({...message,bridge},location.origin);
+}
+
 (() => {
   if (new URLSearchParams(location.search).has('embedded')) document.documentElement.classList.add('embedded');
   const panels = Array.from(document.querySelectorAll('[data-screen]'));
@@ -21,7 +27,7 @@
       else link.removeAttribute('aria-current');
     }
     if (hash !== 'main') window.scrollTo(0, 0);
-    if (event && parent !== window) parent.postMessage({ type: 'tiktaktv:route', page: friend ? 'friend' : current }, location.origin);
+    if (event && parent !== window) postToParent({ type: 'tiktaktv:route', page: friend ? 'friend' : current });
   }
 
   function updateClock() {
