@@ -1,12 +1,12 @@
 const {runFixture,setMediaFile,setFixtureMeta,setProgressFailure}=require('./verify-shared-setup.cjs');
 const {spawnSync}=require('node:child_process');const path=require('node:path');const assert=require('node:assert/strict');
-runFixture(async({chrome,fox,context,login,store,manifest,artifacts})=>{
+runFixture(async({chrome,fox,safari,context,login,store,manifest,artifacts})=>{
  const media=path.join(artifacts,'tracking-movie.mp4');
  const made=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=navy:s=320x180:r=24','-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','20','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',media]);
  if(made.status!==0)throw new Error('FFmpeg must be installed to generate the playback fixture.');setMediaFile(media);
  manifest.catalogs=[{id:'fixture-movies',type:'movie',name:'Fixture movies'}];manifest.resources=['catalog','meta','stream'];
  setFixtureMeta({id:'tt1160419',type:'movie',name:'Tracking fixture movie',description:'Controlled playback test',poster:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="120" height="180"%3E%3Crect width="120" height="180" fill="navy"/%3E%3C/svg%3E'});
- for(const [browser,name] of [[chrome,'Chromium'],[fox,'Firefox']]){
+ for(const [browser,name] of [[chrome,'Chromium'],[fox,'Firefox'],...(safari?[[safari,'WebKit']]:[])]){
   const owner='tracking-'+name;const data=store(owner);data.addons=[{url:'https://addon.fixture.invalid/manifest.json',enabled:true,sort_order:0}];
   const c=await context(browser,owner);const errors=[];const scrobbles=[];
   await c.route('**/api/integrations',async r=>{
@@ -21,6 +21,7 @@ runFixture(async({chrome,fox,context,login,store,manifest,artifacts})=>{
   const collection={id:'test-collection',title:'Imported collection',focusGlow:true,pinToTop:true,folders:[{id:'first-folder',title:'Movies',sources:[{provider:'addon',addonId:manifest.id,type:'movie',catalogId:'fixture-movies',future:'keep'}],catalogSources:[]}]};
   await manager.getByLabel('Or paste collection JSON').fill(JSON.stringify([collection]));await manager.getByRole('button',{name:'Review import',exact:true}).click();await manager.getByRole('button',{name:'Import collections',exact:true}).click();await manager.getByText('Collections saved to your account.',{exact:true}).waitFor();
   assert.equal(data.collections[0].focusGlow,true);assert.equal(data.collections[0].folders[0].sources[0].future,'keep');
+  if(name==='Chromium')await p.screenshot({path:path.join(artifacts,'collections-settings.png')});
   await manager.getByRole('button',{name:'Delete Imported collection',exact:true}).click();await manager.getByText('No collections yet.',{exact:false}).waitFor();assert.equal(data.collections.length,0);
   await p.getByRole('button',{name:'Integrations',exact:true}).click();const trakt=p.getByRole('article',{name:'Trakt account',exact:true});
   await trakt.getByText('Use your own app or access token',{exact:true}).click();await trakt.getByLabel('Access token',{exact:true}).fill('fixture-access-token');await trakt.getByRole('button',{name:'Verify & connect',exact:true}).click();await trakt.getByText('Scrobbling is on automatically while Trakt is connected.',{exact:true}).waitFor();

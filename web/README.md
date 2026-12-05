@@ -52,8 +52,11 @@ npm exec --prefix web/client -- playwright install chromium firefox
 # With the local server running on port 8000 and TIKTAKTV_ALLOW_PRIVATE_MEDIA=1 for its local provider fixture:
 npm run verify:setup --prefix web/client
 npm run verify:tracking --prefix web/client
+# Optional Safari-engine checks (install Playwright WebKit and its host dependencies first):
+TIKTAKTV_TEST_WEBKIT=1 npm run verify:setup --prefix web/client
+TIKTAKTV_TEST_WEBKIT=1 npm run verify:tracking --prefix web/client
 ```
 
 The setup browser check uses a controlled account-backend fixture and independent browser contexts; it does not sign into a real user account. It verifies Chromium → Firefox restore, native-format → web restore, mobile restore, rebuilding channels from a saved provider login and redirected playlist with direct browser access blocked, account separation, retained TV settings and failed-upload recovery after reload. Screenshots are saved to `/tmp/tiktaktv-shared-setup` (override with `TIKTAKTV_BROWSER_ARTIFACTS`). The tracking check imports/deletes complete collections and exercises Trakt start, pause and rapid resume in Chromium and Firefox while progress-saving requests fail. Its API requests use a controlled fixture, not the owner's Trakt account.
 
-Browser checks cover desktop Chromium and Firefox plus a mobile Chromium viewport. They exercise add-on catalogs, metadata, library, Friend Code export, sports rows/logos/follows, sports-first Multiview, full-playlist matching, streamed/cached guides, a real no-CORS media fixture, unsupported audio conversion, and Continue Watching after reload. These are development checks, not certification on physical iOS or Fire TV devices. Production remains a separate deployment.
+Browser checks cover desktop Chromium and Firefox plus a mobile Chromium viewport. The optional WebKit run adds an iPhone viewport account restore and collection/Trakt playback checks. These pass locally with WebKit's media dependencies installed; they do not replace testing on a physical iPhone. Checks also exercise add-on catalogs, metadata, library, Friend Code export, sports rows/logos/follows, sports-first Multiview, full-playlist matching, streamed/cached guides, a real no-CORS media fixture, unsupported audio conversion, and Continue Watching after reload. These are development checks, not certification on physical iOS or Fire TV devices. Production remains a separate deployment.

@@ -1,5 +1,5 @@
 const http=require('node:http');
-const {chromium,firefox,devices}=require('playwright');
+const {chromium,firefox,webkit,devices}=require('playwright');
 const fs=require('node:fs');const path=require('node:path');
 const artifacts=process.env.TIKTAKTV_BROWSER_ARTIFACTS || '/tmp/tiktaktv-shared-setup';fs.mkdirSync(artifacts,{recursive:true});const assert=require('node:assert/strict');
 const base=process.env.TIKTAKTV_TEST_URL || 'http://127.0.0.1:8000', backend='https://account.fixture.invalid';
@@ -70,9 +70,11 @@ await p.getByText('Setup synced with your account.',{exact:false}).waitFor();ret
 function doc(owner){return JSON.parse(store(owner).blobs['1:tv'].features.tiktaktv_shared_setup.document.value)}
 function nativeWrite(owner,patch){const s=store(owner);const blob=s.blobs['1:tv']||{version:3,features:{}};const old=blob.features.tiktaktv_shared_setup?JSON.parse(blob.features.tiktaktv_shared_setup.document.value).setup:{};blob.features.tiktaktv_shared_setup={document:{type:'string',value:JSON.stringify({version:1,ownerId:owner,revision:'native-'+Date.now(),setup:{...old,...patch}})}};s.blobs['1:tv']=blob;}
 async function importCode(p,setup){const f=p.frameLocator('iframe');await f.locator('#friendCode').fill('TTTV1.'+Buffer.from(JSON.stringify(setup)).toString('base64url'));await f.locator('#previewCode').click();await f.locator('#applyCode').click();}
-async function runFixture(check){await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));providerUrl='http://127.0.0.1:'+provider.address().port;const chrome=await chromium.launch(),fox=await firefox.launch();try{await check({chrome,fox,context,login,store,nativeWrite,doc,importCode,manifest,artifacts,providerUrl});
-}finally{await chrome.close();await fox.close();await new Promise(resolve=>provider.close(resolve));}}
-async function verifySetup({chrome,fox,providerUrl}){
+async function runFixture(check){await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));providerUrl='http://127.0.0.1:'+provider.address().port;const chrome=await chromium.launch(),fox=await firefox.launch();let safari;
+try{if(process.env.TIKTAKTV_TEST_WEBKIT==='1')safari=await webkit.launch(process.env.TIKTAKTV_WEBKIT_EXECUTABLE?{executablePath:process.env.TIKTAKTV_WEBKIT_EXECUTABLE}:{});
+await check({chrome,fox,safari,context,login,store,nativeWrite,doc,importCode,manifest,artifacts,providerUrl});
+}finally{await chrome.close();await fox.close();await safari?.close();await new Promise(resolve=>provider.close(resolve));}}
+async function verifySetup({chrome,fox,safari,providerUrl}){
 const a=await context(chrome,'alice'),b=await context(fox,'alice'),other=await context(chrome,'bob');
 store('alice').blobs['1:tv']={version:3,features:{player_settings:{keep:{type:'boolean',value:true}}}};
 const p=await login(a);
@@ -93,6 +95,7 @@ assert.equal(await p.frames()[1].evaluate(()=>exportSetup().liveTv.channels.find
 assert.equal(doc('alice').setup.liveTv.channels.length,0,'provider source setup must not save expiring relay URLs');
 failWrites=true;await importCode(p,{torbox:{apiKey:'offline-key'}});await p.getByText('Account sync unavailable.',{exact:false}).waitFor();await p.reload();await p.locator('#boot-splash').waitFor({state:'hidden'});await p.locator(p.viewportSize().width<760?'.bottom-nav':'.rail').getByRole('button',{name:'Friend Code',exact:true}).click();await p.getByText('Account sync unavailable.',{exact:false}).waitFor();failWrites=false;await p.getByRole('button',{name:'Sync now',exact:true}).click();await p.getByText('Setup synced with your account.',{exact:false}).waitFor();assert.equal(doc('alice').setup.torbox.apiKey,'offline-key');
 const phone=await context(chrome,'alice',devices['Pixel 7']);const mobile=await login(phone);assert.equal(await mobile.frameLocator('iframe').locator('#torboxKey').inputValue(),'offline-key');assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await mobile.screenshot({path:path.join(artifacts,'shared-account-phone.png')});await phone.close();
+if(safari){const ios=await context(safari,'alice',devices['iPhone 13']);const page=await login(ios);assert.equal(await page.frameLocator('iframe').locator('#torboxKey').inputValue(),'offline-key');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:path.join(artifacts,'shared-account-webkit-phone.png')});await ios.close();console.log('PASS WebKit iPhone viewport: signed-in account restore, saved provider playlist and mobile layout.');}
 await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});console.log('PASS Chromium -> independent Firefox account restore; native-format -> web restore; account isolation; mobile restore; provider-channel and guide rebuild; retained TV settings; failed save persists across reload and retries.');
 await a.close();await b.close();await other.close();
 }
