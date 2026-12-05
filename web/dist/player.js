@@ -39,7 +39,7 @@ function setupChanged() {
   window.dispatchEvent(new Event('setupchanged'));
   if (parent !== window && !window.applyingAccountSetup && window.accountSetupReady) {
     clearTimeout(window.accountSetupTimer);
-    window.accountSetupTimer = setTimeout(() => parent.postMessage({type:'tiktaktv:setup-changed',setup:exportSetup()},location.origin),300);
+    window.accountSetupTimer = setTimeout(() => parent.postMessage({type:'tiktaktv:setup-changed',setup:exportSetup(true)},location.origin),300);
   }
 }
 
@@ -48,9 +48,8 @@ function mediaUrl(value, base) {
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
     throw new Error('Use an HTTP or HTTPS media URL.');
   }
-  if (location.protocol === 'https:' && url.protocol !== 'https:') {
-    throw new Error('This website requires an HTTPS media URL.');
-  }
+  // Provider URLs may use HTTP: requests and playback go through our HTTPS
+  // server instead of making mixed-content requests from the browser.
   return url;
 }
 
@@ -289,7 +288,7 @@ function useChannels(entries, restoring = false) {
   setupChanged();
 }
 
-function play(url, name, fromPlaylist) {
+async function play(url, name, fromPlaylist) {
   window.dispatchEvent(new Event('tiktaktv:watch'));
   document.getElementById('previewPane').removeAttribute('data-empty');
   document.getElementById('guideActions').hidden = true;
@@ -302,6 +301,10 @@ function play(url, name, fromPlaylist) {
   video.load();
   title.textContent = name;
   status.textContent = 'Loading stream…';
+  let source;
+  try { source = await prepareProviderPlayback(url); }
+  catch (error) { if (current === operation) status.textContent = error.message; return; }
+  if (current !== operation) return;
   const start = () => {
     video.play().catch(() => {
       if (current === operation && !video.error) status.textContent = 'Press Play to begin.';
@@ -316,10 +319,10 @@ function play(url, name, fromPlaylist) {
     hls.on(Hls.Events.ERROR, (_, data) => {
       if (data.fatal && current === operation) status.textContent = 'Could not play this HLS stream. Check the URL, format, and provider’s browser access settings.';
     });
-    hls.loadSource(url.href);
+    hls.loadSource(source);
     hls.attachMedia(video);
   } else {
-    video.src = url.href;
+    video.src = source;
     start();
   }
 }
@@ -517,15 +520,19 @@ document.getElementById('codeFile').addEventListener('change', async event => {
     showCodeStatus('Could not read this Friend Code file.');
   }
 });
-function exportSetup() {
+function exportSetup(portable = false) {
   const setup = CatalogSetup.export();
   const xtream = XtreamSetup.export();
   const calendar = CalendarSetup.export();
   if (channels.length || programs.size || xtream || calendar.length || SportsHub.preferences.teams.length || SportsHub.preferences.leagues.length || SportsHub.preferences.sports.length) setup.liveTv = {
     ...portableLiveTvExtras,
-    channels: channels.map(channel => ({ ...channel, url: channel.url.href })),
-    programs: Array.from(programs), guideUrl, guideUpdatedAt, guideSchema, xtream, favorites: Array.from(favorites), calendar, sports: SportsHub.export()
+    channels: portable && (xtream || portableLiveTvExtras.playlistUrl) ? [] : channels.map(channel => ({ ...channel, url: channel.url.href })),
+    programs: portable ? [] : Array.from(programs), guideUrl, guideUpdatedAt, guideSchema, xtream, favorites: Array.from(favorites), calendar, sports: SportsHub.export()
   };
+  if (portable && setup.liveTv) {
+    delete setup.liveTv.guideUpdatedAt; delete setup.liveTv.guideSchema;
+    if (xtream || portableLiveTvExtras.playlistUrl) setup.liveTv.hydrateFromSources = true;
+  }
   if (torboxKey.value.trim()) setup.torbox = { ...portableTorboxExtras, apiKey: torboxKey.value.trim() };
   return setup;
 }
@@ -561,9 +568,24 @@ document.getElementById('previewCode').addEventListener('click', () => {
 });
 
 let setupHydration = 0;
+function sameProvider(left, right) {
+  if (!left || !right) return false;
+  return String(left.server).replace(/\/+$/, '') === String(right.server).replace(/\/+$/, '') &&
+    left.user === right.user && left.password === right.password;
+}
 function applySetup(setup) {
   const hydration = ++setupHydration;
   if (setup.liveTv) {
+    const incoming = setup.liveTv;
+    const sameSource = sameProvider(incoming.xtream, XtreamSetup.export()) ||
+      !!incoming.playlistUrl && incoming.playlistUrl === portableLiveTvExtras.playlistUrl;
+    if (!incoming.channels.length && sameSource) incoming.channels = channels;
+    const sameGuide = sameSource && (!incoming.guideUrl || incoming.guideUrl === guideUrl);
+    if (!incoming.programs.size && sameGuide && programs.size) {
+      incoming.programs = programs; incoming.guideSchema = guideSchema; incoming.guideUpdatedAt = guideUpdatedAt;
+    } else if (!incoming.programs.size) {
+      incoming.guideSchema = 0; incoming.guideUpdatedAt = 0;
+    }
     cancelGuide();
     portableLiveTvExtras = { ...setup.liveTv };
     delete portableLiveTvExtras.channels; delete portableLiveTvExtras.programs;
@@ -723,7 +745,8 @@ window.addEventListener('message', async event => {
       // A matching browser cache can supply listings immediately. A different
       // playlist starts a fresh guide download without showing stale listings.
       const sameSource = raw.liveTv.hydrateFromSources &&
-        JSON.stringify(raw.liveTv.xtream || null) === JSON.stringify(XtreamSetup.export()) &&
+        (sameProvider(raw.liveTv.xtream, XtreamSetup.export()) ||
+          !raw.liveTv.xtream && !XtreamSetup.export()) &&
         (raw.liveTv.playlistUrl || '') === (portableLiveTvExtras.playlistUrl || '');
       const sameChannels = sameSource || JSON.stringify(raw.liveTv.channels) === JSON.stringify(channels.map(channel=>({...channel,url:channel.url.href})));
       if (sameSource) raw.liveTv.channels = channels.map(channel=>({...channel,url:channel.url.href}));

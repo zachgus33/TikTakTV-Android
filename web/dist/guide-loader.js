@@ -108,7 +108,7 @@ function loadGuide(source) {
 }
 
 function refreshGuideInBackground() {
-  if (!guideUrl || guideLoading || guideSchema >= 2 && Date.now() - guideUpdatedAt < 6 * 3600000) return;
+  if (!guideUrl || guideLoading || programs.size && guideSchema >= 2 && Date.now() - guideUpdatedAt < 6 * 3600000) return;
   loadGuide({ url: guideUrl }).catch(() => {});
 }
 

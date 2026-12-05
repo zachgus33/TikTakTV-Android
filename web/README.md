@@ -10,6 +10,8 @@ npm run serve --prefix web/client
 
 Open `http://127.0.0.1:8000`. For source development, `npm run dev --prefix web/client` runs Vite with the same API handlers. Both commands load `web/server/.env`. Rebuild after editing the authored IPTV files in `web/dist`; `predev` also copies them before Vite starts.
 
+The owner's local preview runs as the user service `tiktaktv-web-preview.service`, independent of a terminal session. After rebuilding, restart it with `systemctl --user restart tiktaktv-web-preview.service`; inspect its state with `systemctl --user status tiktaktv-web-preview.service`. Both loopback names (`127.0.0.1` and `localhost`) work, but their browser storage is separate.
+
 The server requires a current Node version supporting `process.loadEnvFile` and `AbortSignal.any`. Install FFmpeg on its PATH for audio conversion. Browser files alone do not provide the media relay, audio conversion, TorBox gateway, or tracking account sign-in. A production deployment must route those API paths to the Node server and set `TIKTAKTV_ORIGIN` to the site's exact HTTPS origin. The development server binds to loopback by default; `TIKTAKTV_HOST` and `PORT` are configurable.
 
 ## Accounts and metadata
@@ -34,13 +36,13 @@ Friend Code imports are saved under the recipient's signed-in account and profil
 
 The TV checks for saved setup after sign-in and profile changes, then every 30 seconds. The website checks after sign-in, when focused, and every 30 seconds. Settings → Integrations → Friend Codes on TV and the website Friend Code screen also offer **Sync now**. Selected categories retain their complete imported payload, including addon configuration URLs and a shared TorBox key. Downloaded guide programmes stay in each device's cache. Provider-based setup sync carries the Xtream login or M3U source URL; a fresh client downloads its own channels and guide, while an existing browser reuses matching cached channels. Selecting Live TV does not include unrelated VPN/Usenet credentials from the general TV backup. An import creates the recipient's setup; it does not subscribe them to changes in the sender's account.
 
-Failed account writes keep a scoped local outbox and can retry after restart. The web iframe cache is scoped to backend, account and profile. **Use on this device** remains local storage and explicitly reports that signing in is required for TV sync. Physical TV/iOS testing and a production-account round trip remain required before deployment.
+Failed account writes keep a scoped local outbox and can retry after restart. The web iframe cache is scoped to backend, account and profile. **Use on this device** remains local storage and explicitly reports that signing in is required for TV sync. A physical Fire TV Stick 4K restored the real account's provider setup and 56,260 channels without another provider login or Friend Code. A real Friend Code import on the website appeared on that TV; deleting its temporary test collection on TV returned to the website automatically, with every field of the four original collections exactly preserved. Physical iOS checks and the remaining playback/integration acceptance checks are still required before deployment.
 
 ## Playback and guide behavior
 
 Playback sources register with the same-origin media relay, which preserves byte ranges and rewrites HLS playlists. Unsupported audio tracks can use server conversion while the browser decodes video. This does not add every video codec to every browser. Streams still need valid provider credentials, reachable upstream hosts, and playable video. The server refuses private network sources unless `TIKTAKTV_ALLOW_PRIVATE_MEDIA=1` is set intentionally for a local IPTV source.
 
-Channels, guide listings and playback progress are kept in browser storage. Provider API and playlist downloads use the same-origin relay, including HTTP sources and providers without CORS headers. Playlist downloads retain original channel URLs and resolve relative paths against the final redirected source, rather than saving expiring playback relay URLs. Cached guides appear while updates download and parse in a worker. Sports matching uses the full channel list, guide titles/subtitles/descriptions, team aliases, broadcaster names and explicit saved links. A schedule feed alone cannot prove which provider channel carries a game; broadcaster and dedicated team-feed suggestions are labeled “check listing.”
+Channels, guide listings and playback progress are kept in browser storage. Provider API and playlist downloads, single-channel playback and Multiview use the same-origin relay, including HTTP sources and providers without CORS headers. Playlist downloads retain original channel URLs and resolve relative paths against the final redirected source, rather than saving expiring playback relay URLs. Cached guides appear while updates download and parse in a worker. Reimporting the same provider retains the real local guide; an empty cache downloads even if an import contains a recent cache timestamp. Account setup messages omit downloaded guide data and provider channel caches. Entering Multiview releases the hidden single-channel preview; leaving it releases its pane streams. Sports matching uses the full channel list, guide titles/subtitles/descriptions, team aliases, broadcaster names and explicit saved links. A schedule feed alone cannot prove which provider channel carries a game; broadcaster and dedicated team-feed suggestions are labeled “check listing.”
 
 ## Verification
 
@@ -52,11 +54,15 @@ npm exec --prefix web/client -- playwright install chromium firefox
 # With the local server running on port 8000 and TIKTAKTV_ALLOW_PRIVATE_MEDIA=1 for its local provider fixture:
 npm run verify:setup --prefix web/client
 npm run verify:tracking --prefix web/client
+npm run verify:live --prefix web/client
 # Optional Safari-engine checks (install Playwright WebKit and its host dependencies first):
 TIKTAKTV_TEST_WEBKIT=1 npm run verify:setup --prefix web/client
 TIKTAKTV_TEST_WEBKIT=1 npm run verify:tracking --prefix web/client
+TIKTAKTV_TEST_WEBKIT=1 npm run verify:live --prefix web/client
 ```
 
 The setup browser check uses a controlled account-backend fixture and independent browser contexts; it does not sign into a real user account. It verifies Chromium → Firefox restore, native-format → web restore, mobile restore, rebuilding channels from a saved provider login and redirected playlist with direct browser access blocked, account separation, retained TV settings and failed-upload recovery after reload. Screenshots are saved to `/tmp/tiktaktv-shared-setup` (override with `TIKTAKTV_BROWSER_ARTIFACTS`). The tracking check imports/deletes complete collections and exercises Trakt start, pause and rapid resume in Chromium and Firefox while progress-saving requests fail. Its API requests use a controlled fixture, not the owner's Trakt account.
+
+The live playback check starts an isolated HTTPS website and an HTTP H.264/AAC HLS provider with no CORS headers. It verifies single-channel playback, four advancing Multiview panes, exactly one unmuted pane, changing audio selection, stopping hidden streams and restoring pane selections on return. It requires FFmpeg and OpenSSL. The four-stream fixture does not establish that a particular IPTV subscription permits four simultaneous connections.
 
 Browser checks cover desktop Chromium and Firefox plus a mobile Chromium viewport. The optional WebKit run adds an iPhone viewport account restore and collection/Trakt playback checks. These pass locally with WebKit's media dependencies installed; they do not replace testing on a physical iPhone. Checks also exercise add-on catalogs, metadata, library, Friend Code export, sports rows/logos/follows, sports-first Multiview, full-playlist matching, streamed/cached guides, a real no-CORS media fixture, unsupported audio conversion, and Continue Watching after reload. These are development checks, not certification on physical iOS or Fire TV devices. Production remains a separate deployment.

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, extname, sep } from 'node:path';
 import { handleAppApi } from './http.mjs';
+import { requestOrigin } from './origin.mjs';
 
 const port = Number(process.env.PORT || 8000);
 const assets = resolve(fileURLToPath(new URL('../client/dist/', import.meta.url)));
@@ -13,7 +14,7 @@ const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
 
 createServer(async (request, response) => {
   try {
-    const origin = process.env.TIKTAKTV_ORIGIN || 'http://127.0.0.1:' + port;
+    const origin = requestOrigin(request.headers.host, port, process.env.TIKTAKTV_ORIGIN);
     const url = new URL(request.url, origin);
     if (await handleAppApi(request, response, origin)) return;
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -38,6 +39,6 @@ createServer(async (request, response) => {
     response.end(request.method === 'HEAD' ? undefined : bytes);
   } catch (error) {
     if (response.headersSent) response.destroy();
-    else response.writeHead(error.code === 'ENOENT' ? 404 : 500).end();
+    else response.writeHead(error.status === 400 ? 400 : error.code === 'ENOENT' ? 404 : 500).end();
   }
 }).listen(port, process.env.TIKTAKTV_HOST || '127.0.0.1', () => console.log('TikTakTV running on port ' + port));

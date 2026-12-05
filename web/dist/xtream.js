@@ -213,8 +213,8 @@ window.XtreamSetup = (() => {
           }
         });
       }
-    } catch {
-      if (current === connection) message.textContent = 'Could not connect. Check the server, login and provider’s browser access.';
+    } catch (error) {
+      if (current === connection) message.textContent = error.message || 'Could not connect. Check the server and login, then retry.';
     }
   });
 

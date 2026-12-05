@@ -46,6 +46,8 @@
 
   function reset(pane) {
     pane.generation++;
+    pane.preparing?.abort();
+    pane.preparing = null;
     clearTimeout(pane.retry);
     pane.retry = null;
     if (pane.hls) pane.hls.destroy();
@@ -82,12 +84,19 @@
     }, Math.min(1000 * 2 ** pane.attempts, 8000));
   }
 
-  function startChannel(pane, channel) {
+  async function startChannel(pane, channel) {
     reset(pane);
     pane.attempts++;
     const generation = pane.generation;
     pane.channel = channel;
     const video = pane.video;
+    const preparing = new AbortController();
+    pane.preparing = preparing;
+    let source;
+    try { source = await prepareProviderPlayback(channel.url, { signal: preparing.signal }); }
+    catch { if (generation === pane.generation) reconnect(pane, channel, generation); return; }
+    if (generation !== pane.generation) return;
+    pane.preparing = null;
     const direct = /\.(mp4|webm|ogg|ogv|mov|m4v)$/i.test(channel.url.pathname);
     const start = () => video.play().catch(() => {
       if (!video.error && generation === pane.generation) pane.notice.textContent = 'Press Play to begin.';
@@ -98,10 +107,10 @@
       pane.hls.on(Hls.Events.ERROR, (_, data) => {
         if (data.fatal) reconnect(pane, channel, generation);
       });
-      pane.hls.loadSource(channel.url.href);
+      pane.hls.loadSource(source);
       pane.hls.attachMedia(video);
     } else {
-      video.src = channel.url.href;
+      video.src = source;
       start();
     }
   }
@@ -307,6 +316,27 @@
     }
   }
   window.addEventListener('sportsupdated',()=>panes.forEach(renderSports));
+  let multiviewOpen = location.hash === '#multiview';
+  window.addEventListener('hashchange', () => {
+    const open = location.hash === '#multiview';
+    if (open && !multiviewOpen) {
+      // A hidden single-channel preview must not keep a second audio stream
+      // or provider connection running behind the selected multiview pane.
+      begin();
+      const preview = document.getElementById('video');
+      preview.pause();
+      if (hls) hls.destroy();
+      hls = null;
+      preview.removeAttribute('src');preview.load();
+      for (const pane of panes) {
+        if (pane.channel && !pane.hls && !pane.video.getAttribute('src') && !pane.preparing) startChannel(pane,pane.channel);
+      }
+    } else if (!open && multiviewOpen) {
+      panes.forEach(reset);
+    }
+    multiviewOpen = open;
+  });
+  window.addEventListener('tiktaktv:watch', () => panes.forEach(reset));
   window.addEventListener('sports:multiview',({detail})=>{
     const event=SportsHub.getEvent(detail.eventId);
     const channel=channels.find(item=>item.url.href===detail.channelUrl);

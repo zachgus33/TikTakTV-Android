@@ -4,7 +4,7 @@ const fs=require('node:fs');const path=require('node:path');
 const artifacts=process.env.TIKTAKTV_BROWSER_ARTIFACTS || '/tmp/tiktaktv-shared-setup';fs.mkdirSync(artifacts,{recursive:true});const assert=require('node:assert/strict');
 const base=process.env.TIKTAKTV_TEST_URL || 'http://127.0.0.1:8000', backend='https://account.fixture.invalid';
 const manifest={id:'fixture.addon',name:'Configured AIO',version:'1.0.0',resources:['stream'],types:['movie'],catalogs:[]};
-const state=new Map();let failWrites=false;let failProgressWrites=false;let providerUrl='';let mediaFile='';let fixtureMeta=null;
+const state=new Map();let failWrites=false;let failProgressWrites=false;let providerUrl='';let mediaFile='';let fixtureMeta=null;let guideRequests=0;
 const provider=http.createServer((request,response)=>{
  response.setHeader('Access-Control-Allow-Origin','*');
  const url=new URL(request.url,'http://fixture');
@@ -22,6 +22,7 @@ const provider=http.createServer((request,response)=>{
   response.writeHead(range?206:200,headers).end(request.method==='HEAD'?undefined:bytes.subarray(start,end+1));return;
  }
  if(url.pathname==='/xmltv.php'){
+  guideRequests++;
   const stamp=value=>new Date(value).toISOString().replace(/[-:T]/g,'').slice(0,14)+' +0000';
   const xml='<tv><channel id="provider.sports"><display-name>Provider Sports</display-name></channel><programme start="'+stamp(Date.now()-3600000)+'" stop="'+stamp(Date.now()+3600000)+'" channel="provider.sports"><title>Fixture sports programme</title></programme></tv>';
   response.writeHead(200,{'Content-Type':'application/xml'}).end(xml);return;
@@ -88,6 +89,21 @@ await p.getByRole('button',{name:'Sync now',exact:true}).click();
 await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.exportSetup().liveTv?.channels.some(row=>row.name==='Provider Sports'));
 assert.equal(doc('alice').setup.liveTv.channels.length,0);
 await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.exportSetup().liveTv?.programs.some(([id,rows])=>rows.some(row=>row.name==='Fixture sports programme')));
+const cachedGuideRequests=guideRequests;
+// Imported codes may include cache timestamps without the actual cache. Reusing
+// this source keeps its real local guide; a new browser still downloads its own.
+const providerSetup={liveTv:{channels:[],programs:[],hydrateFromSources:true,xtream:{server:providerUrl+'/',user:'private-user',password:'private-pass',live:true,vod:true},guideUrl:'',guideSchema:2,guideUpdatedAt:Date.now(),favorites:[],calendar:[]}};
+await importCode(p,providerSetup);
+assert.ok(await p.frames()[1].evaluate(()=>exportSetup().liveTv.programs.length>0),'same provider import must preserve the downloaded guide');
+await new Promise(r=>setTimeout(r,1200));
+assert.equal(guideRequests,cachedGuideRequests,'a matching guide cache should not be downloaded again');
+const portable=await p.frames()[1].evaluate(()=>exportSetup(true).liveTv);
+assert.equal(portable.channels.length,0);assert.equal(portable.programs.length,0);assert.equal(portable.guideUpdatedAt,undefined);assert.equal(portable.guideSchema,undefined);
+const fresh=await context(chrome,'fresh-guide'),freshPage=await login(fresh);
+await importCode(freshPage,providerSetup);
+await freshPage.waitForFunction(()=>document.querySelector('iframe').contentWindow.exportSetup().liveTv?.programs.some(([id,rows])=>rows.some(row=>row.name==='Fixture sports programme')));
+assert.ok(guideRequests>cachedGuideRequests,'an empty guide cache must download despite imported timestamps');
+await fresh.close();
 nativeWrite('alice',{liveTv:{channels:[],hydrateFromSources:true,playlistUrl:providerUrl+'/playlist',guideUrl:'',favorites:[],calendar:[]}});
 await p.getByRole('button',{name:'Sync now',exact:true}).click();
 await p.waitForFunction(()=>document.querySelector('iframe').contentWindow.exportSetup().liveTv?.channels.some(row=>row.name==='Playlist Sports'));
