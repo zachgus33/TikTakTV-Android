@@ -1,0 +1,81 @@
+name: TikTakTV Web
+on:
+  push:
+    branches: [dev]
+    paths: ["web/**", ".dockerignore", ".github/workflows/tiktaktv-web.yml"]
+  pull_request:
+    paths: ["web/**", ".dockerignore", ".github/workflows/tiktaktv-web.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tiktaktv-web-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      NUVIO_SUPABASE_URL: ${{ vars.NUVIO_SUPABASE_URL }}
+      NUVIO_SUPABASE_ANON_KEY: ${{ vars.NUVIO_SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/client/package-lock.json
+      - run: npm ci --prefix web/client
+      - run: npm run check --prefix web/client
+      - run: npm test --prefix web/client
+      - run: npm run build --prefix web/client
+      - name: Install browser media dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          cd web/client
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Verify setup, tracking and Live TV in three browser engines
+        env:
+          TIKTAKTV_TEST_WEBKIT: "1"
+          TIKTAKTV_ALLOW_PRIVATE_MEDIA: "1"
+        run: |
+          node web/server/dev.mjs > /tmp/tiktaktv-preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/ > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run verify:setup --prefix web/client
+          npm run verify:tracking --prefix web/client
+          npm run verify:live --prefix web/client
+      - name: Build the deployable website image
+        run: |
+          docker build -f web/Dockerfile -t tiktaktv-web:preview \
+            --build-arg NUVIO_SUPABASE_URL \
+            --build-arg NUVIO_SUPABASE_ANON_KEY \
+            --build-arg TIKTAKTV_BUILD_SHA="${GITHUB_SHA::7}" .
+      - name: Smoke-test the unprivileged runtime with FFmpeg
+        run: |
+          docker run -d --name tiktaktv-web-check --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -p 127.0.0.1:18000:8000 \
+            -e TIKTAKTV_ORIGIN=http://127.0.0.1:18000 tiktaktv-web:preview
+          trap 'docker rm -f tiktaktv-web-check' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18000/iptv/index.html > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18000/ > /dev/null
+          test "$(docker inspect --format '{{.Config.User}}' tiktaktv-web-check)" = node
+          docker exec tiktaktv-web-check ffmpeg -version > /dev/null
+          docker exec tiktaktv-web-check test ! -e /app/web/server/.env
+      - name: Package the tested image
+        run: docker save tiktaktv-web:preview | gzip > /tmp/tiktaktv-web-image.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tiktaktv-web-preview-image
+          path: /tmp/tiktaktv-web-image.tar.gz
+          retention-days: 7

@@ -57,7 +57,7 @@ export default defineConfig(({ mode }) => {
       // quickest way to confirm an update actually applied. The commit is in
       // there too, so a report from a phone names the code it came from.
       __APP_BUILD__: JSON.stringify(
-        `${new Date().toISOString().slice(0, 16).replace("T", " ")} · ${commit()}`,
+        `${new Date().toISOString().slice(0, 16).replace("T", " ")} · ${env.TIKTAKTV_BUILD_SHA || commit()}`,
       ),
       // Reported to the account's device list, so a device can be told from
       // the build it is running.

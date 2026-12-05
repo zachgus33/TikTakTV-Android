@@ -1,0 +1,31 @@
+name: tiktaktv-v2
+services:
+  web:
+    image: tiktaktv-web:${TIKTAKTV_IMAGE_TAG:-preview}
+    build:
+      context: ../..
+      dockerfile: web/Dockerfile
+      args:
+        NUVIO_SUPABASE_URL: ${NUVIO_SUPABASE_URL:?Set the account backend URL}
+        NUVIO_SUPABASE_ANON_KEY: ${NUVIO_SUPABASE_ANON_KEY:?Set its publishable anon key}
+        TIKTAKTV_BUILD_SHA: ${TIKTAKTV_BUILD_SHA:-unknown}
+    env_file:
+      - ${TIKTAKTV_SERVER_ENV_FILE:-./server.env}
+    environment:
+      TIKTAKTV_ORIGIN: ${TIKTAKTV_ORIGIN:?Set the exact HTTPS website origin}
+      TIKTAKTV_ALLOW_PRIVATE_MEDIA: "0"
+    ports:
+      - "127.0.0.1:${TIKTAKTV_BIND_PORT:-18000}:8000"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${TIKTAKTV_MEMORY_LIMIT:-2g}
+    cpus: ${TIKTAKTV_CPU_LIMIT:-1.5}
+    pids_limit: 128
+    stop_grace_period: 15s

@@ -64,3 +64,4 @@ AGENTS.md
 docs/
 status-page/
 web/server/.env
+web/deploy/server.env

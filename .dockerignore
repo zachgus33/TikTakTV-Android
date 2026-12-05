@@ -1,0 +1,13 @@
+**
+!LICENSE
+!web/
+!web/**
+**/node_modules/
+web/client/dist/
+web/client/public/iptv/
+**/.env
+**/.env.*
+**/server.env
+**/*credentials*.json
+**/secrets/
+**/*.log
