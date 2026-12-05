@@ -192,8 +192,8 @@ class CollectionManagementViewModel @Inject constructor(
         return ordered
     }
 
-    fun exportCollections(): String {
-        val json = collectionsDataStore.exportToJson(_uiState.value.collections)
+    suspend fun exportCollections(): String {
+        val json = getExportJson()
         _uiState.update { it.copy(exportedJson = json) }
         return json
     }
@@ -238,17 +238,7 @@ class CollectionManagementViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            val current = _uiState.value.collections.toMutableList()
-            val existingIds = current.map { it.id }.toSet()
-            for (collection in imported) {
-                if (collection.id in existingIds) {
-                    val index = current.indexOfFirst { it.id == collection.id }
-                    if (index >= 0) current[index] = collection
-                } else {
-                    current.add(collection)
-                }
-            }
-            collectionsDataStore.setCollections(current)
+            collectionsDataStore.mergeImportedJson(json)
             collectionSyncService.triggerPush()
             _uiState.update { it.copy(showImportDialog = false, importText = "", importError = null) }
         }
@@ -346,17 +336,7 @@ class CollectionManagementViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            val current = _uiState.value.collections.toMutableList()
-            val existingIds = current.map { it.id }.toSet()
-            for (collection in imported) {
-                if (collection.id in existingIds) {
-                    val index = current.indexOfFirst { it.id == collection.id }
-                    if (index >= 0) current[index] = collection
-                } else {
-                    current.add(collection)
-                }
-            }
-            collectionsDataStore.setCollections(current)
+            collectionsDataStore.mergeImportedJson(json)
             collectionSyncService.triggerPush()
             _uiState.update {
                 it.copy(
@@ -404,8 +384,8 @@ class CollectionManagementViewModel @Inject constructor(
         }
     }
 
-    fun getExportJson(): String {
-        return collectionsDataStore.exportToJson(_uiState.value.collections)
+    suspend fun getExportJson(): String {
+        return collectionsDataStore.exportCurrentProfileJson() ?: "[]"
     }
 
     @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.Q)

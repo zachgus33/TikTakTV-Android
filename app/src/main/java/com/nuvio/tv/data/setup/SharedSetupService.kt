@@ -240,7 +240,7 @@ class SharedSetupService @Inject constructor(
             // Preserve old manual-item collection data in the document; current
             // native collections use complete folders/catalog sources.
             if (rows.all { (it as? JsonObject)?.get("folders") is JsonArray }) {
-                collections.setCollections(collections.importFromJson(rows.toString()))
+                collections.setCollections(collections.importFromJson(rows.toString()), rawJson = rows.toString())
             }
         }
         requireScope(expected)

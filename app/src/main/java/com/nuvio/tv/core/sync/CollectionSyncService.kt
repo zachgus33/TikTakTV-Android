@@ -124,7 +124,7 @@ class CollectionSyncService @Inject constructor(
 
             isSyncingFromRemote = true
             try {
-                collectionsDataStore.setCollections(remoteCollections)
+                collectionsDataStore.setCollections(remoteCollections, rawJson = remoteJson)
             } finally {
                 isSyncingFromRemote = false
             }

@@ -90,7 +90,16 @@ jobs:
           SIMKL_CLIENT_ID: ${{ vars.SIMKL_CLIENT_ID }}
           ANILIST_TV_CLIENT_ID: ${{ vars.ANILIST_TV_CLIENT_ID }}
           ANILIST_PIN_CLIENT_ID: ${{ vars.ANILIST_PIN_CLIENT_ID }}
-        run: bash .github/scripts/gradle-with-retry.sh :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.data.anilist.*' --tests 'com.nuvio.tv.data.setup.*' --tests 'com.nuvio.tv.core.sync.ProviderCredentialModelsTest' --tests 'com.nuvio.tv.data.repository.TraktOAuthTransportTest' --tests 'com.nuvio.tv.core.tracking.*' -PlivetvTestBuild=true -PtiktaktvPreview=true
+        run: >-
+          bash .github/scripts/gradle-with-retry.sh :app:testFullReleaseUnitTest
+          --tests 'com.nuvio.tv.data.anilist.*'
+          --tests 'com.nuvio.tv.data.setup.*'
+          --tests 'com.nuvio.tv.data.local.CollectionJsonPreserverTest'
+          --tests 'com.nuvio.tv.data.local.CollectionsDataStorePreservationTest'
+          --tests 'com.nuvio.tv.core.sync.ProviderCredentialModelsTest'
+          --tests 'com.nuvio.tv.data.repository.TraktOAuthTransportTest'
+          --tests 'com.nuvio.tv.core.tracking.*'
+          -PlivetvTestBuild=true -PtiktaktvPreview=true
       - name: Build sideloadable preview APKs
         env:
           CI_USE_DEBUG_SIGNING: 'false'

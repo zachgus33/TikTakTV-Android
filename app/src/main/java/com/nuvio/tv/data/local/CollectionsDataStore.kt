@@ -62,12 +62,15 @@ class CollectionsDataStore @Inject constructor(
             }
         }
 
-    suspend fun setCollections(collections: List<Collection>) {
+    private fun preservingEdit(raw: String?, next: List<Collection>): String =
+        CollectionJsonPreserver.edit(raw, exportToJson(parseCollections(raw)), exportToJson(next))
+
+    suspend fun setCollections(collections: List<Collection>, rawJson: String? = null) {
         store().edit { prefs ->
             if (collections.isEmpty()) {
                 prefs.remove(collectionsKey)
             } else {
-                prefs[collectionsKey] = gson.toJson(collections.map { it.toSerializable() })
+                prefs[collectionsKey] = rawJson ?: preservingEdit(prefs[collectionsKey], collections)
             }
         }
     }
@@ -76,7 +79,7 @@ class CollectionsDataStore @Inject constructor(
         store().edit { prefs ->
             val current = parseCollections(prefs[collectionsKey]).toMutableList()
             current.add(collection)
-            prefs[collectionsKey] = gson.toJson(current.map { it.toSerializable() })
+            prefs[collectionsKey] = preservingEdit(prefs[collectionsKey], current)
         }
     }
 
@@ -87,7 +90,7 @@ class CollectionsDataStore @Inject constructor(
             if (index >= 0) {
                 current[index] = collection
             }
-            prefs[collectionsKey] = gson.toJson(current.map { it.toSerializable() })
+            prefs[collectionsKey] = preservingEdit(prefs[collectionsKey], current)
         }
     }
 
@@ -98,12 +101,19 @@ class CollectionsDataStore @Inject constructor(
             if (current.isEmpty()) {
                 prefs.remove(collectionsKey)
             } else {
-                prefs[collectionsKey] = gson.toJson(current.map { it.toSerializable() })
+                prefs[collectionsKey] = preservingEdit(prefs[collectionsKey], current)
             }
         }
     }
 
     fun generateId(): String = UUID.randomUUID().toString()
+
+    suspend fun mergeImportedJson(json: String) {
+        require(parseCollections(json).isNotEmpty()) { "No valid collections found." }
+        store().edit { prefs ->
+            prefs[collectionsKey] = CollectionJsonPreserver.importRows(prefs[collectionsKey], json)
+        }
+    }
 
     fun exportToJson(collections: List<Collection>): String {
         return gson.toJson(collections.map { it.toSerializable() })
