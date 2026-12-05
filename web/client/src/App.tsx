@@ -570,15 +570,7 @@ export function App() {
       "nuvio-web-external-player",
     ) as ExternalPlayerMode | null;
     if (stored && platform.externalPlayer.isAvailable(stored)) return stored;
-    // "internal" is the default everywhere it exists. Where it does not, the
-    // first player this device can actually use is a better start than a
-    // setting that silently means nothing.
-    if (canPlayInApp()) return "internal";
-    // Outplayer remains the reliable first choice on iOS unless the viewer
-    // explicitly changes it.
-    if (isAppleMobile() && platform.externalPlayer.isAvailable("outplayer"))
-      return "outplayer";
-    return platform.externalPlayer.options("settings")[0]?.mode ?? "copy";
+    return "internal";
   });
   /**
    * The one thing this app reads from its own address.
@@ -5584,7 +5576,7 @@ function SettingsPage({
             }
           >
             {canPlayInApp() && (
-              <option value="internal">Nuvio web player</option>
+              <option value="internal">TikTakTV web player</option>
             )}
             {platform.externalPlayer.options("settings").map((option) => (
               <option key={option.mode} value={option.mode}>
@@ -5633,8 +5625,8 @@ function SettingsPage({
           </>
         )}
         <p>
-          The web remux fallback only re-boxes compatible tracks. DTS and
-          TrueHD still require an external player; Nuvio Web does not transcode.
+          Compatible streams play here in your browser. The server converts
+          unsupported audio when available; video support depends on your browser.
         </p>
       </div>}
       <div

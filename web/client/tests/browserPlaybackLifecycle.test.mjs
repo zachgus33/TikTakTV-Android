@@ -421,40 +421,17 @@ test("a clock with nothing behind it says so", () => {
   );
 });
 
-test("iOS is not offered Nuvio's legacy in-app player, by one decision", () => {
-  // Safari cannot open Matroska, so every in-app route there has to do
-  // something the platform will not — decode with WebCodecs, which has no
-  // audio decoder on iOS, or remux and read the bytes, which the host has to
-  // permit. Both work sometimes. Offering something that usually fails puts
-  // the blame on the app rather than on a container Apple declines to open.
-  const helpers = readFileSync(
-    new URL("../src/lib/externalPlayer.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(
-    helpers,
-    /canPlayInApp = \(\) => playerPlatform\(\) !== "apple-mobile"/,
-    "one place decides it",
-  );
-  assert.match(
-    helpers,
-    /\(\(mode === "internal" \|\| mode === "native"\) && canPlayInApp\(\)\)/,
-    "a preference stored before this must stop resolving",
-  );
-  // The pickers are not the only way in: continue-watching and the next
-  // episode open playback directly, so the guard cannot live in a menu.
-  const player = readFileSync(
-    new URL("../src/components/Player.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(
-    player,
-    /!canPlayInApp\(\) && externalUrl/,
-    "the player itself has to refuse remote streams",
-  );
-  assert.match(
-    player,
-    /https\?:/i,
-    "and downloads, which are local and play fine, must not be caught by it",
-  );
+test('iPhone and iPad keep the browser player available alongside explicit external choices', async () => {
+  const {canPlayInApp,isExternalPlayerAvailable,externalPlayerOptions} = await import('../src/lib/externalPlayer.ts');
+  const original=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  try {
+    for(const userAgent of ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/130.0 Mobile/15E148 Safari/604.1', 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 FxiOS/130.0 Mobile/15E148 Safari/605.1.15', 'Mozilla/5.0 (Macintosh; Intel Mac OS X) AppleWebKit/605.1.15']) {
+      Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent,platform:userAgent.includes('Macintosh')?'MacIntel':'iPhone',maxTouchPoints:5}});
+      assert.equal(canPlayInApp(),true);
+      assert.equal(isExternalPlayerAvailable('internal'),true);
+      assert.ok(externalPlayerOptions('settings').some(option=>option.mode==='outplayer'),'external apps remain an explicit option');
+    }
+  } finally {
+    if(original)Object.defineProperty(globalThis,'navigator',original);else delete globalThis.navigator;
+  }
 });

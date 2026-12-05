@@ -4,7 +4,7 @@ const fs=require('node:fs');const path=require('node:path');
 const artifacts=process.env.TIKTAKTV_BROWSER_ARTIFACTS || '/tmp/tiktaktv-shared-setup';fs.mkdirSync(artifacts,{recursive:true});const assert=require('node:assert/strict');
 const base=process.env.TIKTAKTV_TEST_URL || 'http://127.0.0.1:8000', backend='https://account.fixture.invalid';
 const manifest={id:'fixture.addon',name:'Configured AIO',version:'1.0.0',resources:['stream'],types:['movie'],catalogs:[]};
-const state=new Map();let failWrites=false;let failProgressWrites=false;let providerUrl='';let mediaFile='';let fixtureMeta=null;let guideRequests=0;
+const state=new Map();let failWrites=false;let failProgressWrites=false;let providerUrl='';let mediaFile='';let mediaExtension='mp4';let fixtureMeta=null;let guideRequests=0;
 const provider=http.createServer((request,response)=>{
  response.setHeader('Access-Control-Allow-Origin','*');
  const url=new URL(request.url,'http://fixture');
@@ -14,10 +14,10 @@ const provider=http.createServer((request,response)=>{
  if(url.pathname==='/lists/playlist.m3u8'){
   response.writeHead(200,{'Content-Type':'application/x-mpegurl'}).end('#EXTM3U\n#EXTINF:-1 tvg-id="playlist.sports" group-title="Sports",Playlist Sports\nsports.m3u8\n');return;
  }
- if(mediaFile && url.pathname==='/movie.mp4'){
+ if(mediaFile && url.pathname==='/movie.'+mediaExtension){
   const bytes=fs.readFileSync(mediaFile);const range=/bytes=(\d+)-(\d*)/.exec(request.headers.range||'');
   const start=range?Number(range[1]):0,end=range&&range[2]?Math.min(Number(range[2]),bytes.length-1):bytes.length-1;
-  const headers={'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes'};
+  const headers={'Content-Type':mediaExtension==='mkv'?'video/x-matroska':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes'};
   if(range)headers['Content-Range']='bytes '+start+'-'+end+'/'+bytes.length;
   response.writeHead(range?206:200,headers).end(request.method==='HEAD'?undefined:bytes.subarray(start,end+1));return;
  }
@@ -62,7 +62,7 @@ await c.route('https://addon.fixture.invalid/**',r=>{
  if(path.endsWith('manifest.json'))return r.fulfill({json:manifest});
  if(path.includes('/catalog/'))return r.fulfill({json:{metas:fixtureMeta?[fixtureMeta]:[]}});
  if(path.includes('/meta/'))return r.fulfill({json:{meta:fixtureMeta}});
- return r.fulfill({json:{streams:[{name:'Tracking fixture stream',url:providerUrl+'/movie.mp4'}]}});
+ return r.fulfill({json:{streams:[{name:'Tracking fixture stream',url:providerUrl+'/movie.'+mediaExtension}]}});
 });
 // Skip-marker availability is unrelated to account/tracking tests. Keep the
 // fixture independent of the public service's network/CORS availability.
@@ -147,4 +147,4 @@ await p.screenshot({path:path.join(artifacts,'shared-account-desktop.png')});con
 await a.close();await b.close();await other.close();
 }
 if(require.main===module)runFixture(verifySetup).catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={runFixture,setMediaFile:value=>{mediaFile=value;},setFixtureMeta:value=>{fixtureMeta=value;},setProgressFailure:value=>{failProgressWrites=value;},setSetupFailure:value=>{failWrites=value;}};
+module.exports={runFixture,setMediaFile:(value,extension='mp4')=>{mediaFile=value;mediaExtension=extension;},setFixtureMeta:value=>{fixtureMeta=value;},setProgressFailure:value=>{failProgressWrites=value;},setSetupFailure:value=>{failWrites=value;}};

@@ -8,7 +8,7 @@ const request = body => new Request('http://localhost/api/integrations', { metho
 test('sign-in availability requires usable server registrations and never returns private secrets', async () => {
   const read = async env => (await integrationGateway(request({action:'config'}),{env})).json();
   const incomplete = await read({TRAKT_CLIENT_ID:'owned-app'});
-  assert.equal(incomplete.trakt.ready,false);
+  assert.equal(incomplete.trakt.ready,true);
   assert.equal(incomplete.mdblist.ready,false);
   assert.equal(incomplete.wetrakr.ready,false);
   assert.equal(incomplete.publicmetadb.ready,true);

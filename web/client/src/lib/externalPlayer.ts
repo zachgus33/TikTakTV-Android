@@ -217,22 +217,9 @@ export function externalPlayerOptions(surface: ExternalPlayerSurface) {
     }));
 }
 
-/**
- * Whether this device should play streams inside the app at all.
- *
- * False on iPhone and iPad. Safari cannot open Matroska, so every in-app route
- * there has to do something the platform will not: decode the file with
- * WebCodecs, which has no audio decoder on iOS, or remux it and read the bytes
- * itself, which the host has to permit. Both work sometimes and fail in ways
- * that look like the app is broken rather than like a container Apple declines
- * to support. Android's browser opens the container directly and has none of
- * this, so it keeps the player.
- *
- * Offering something that usually fails is worse than not offering it: it puts
- * the blame in the wrong place. External players open these files without any
- * of these constraints.
- */
-export const canPlayInApp = () => playerPlatform() !== "apple-mobile";
+/** All browser platforms may use native video, HLS and the relayed remux/audio
+ * paths. Source compatibility is determined during playback, not by iOS UA. */
+export const canPlayInApp = () => true;
 
 /** Modes rendered by this page instead of handed to another application. */
 export const isInAppPlayer = (mode: ExternalPlayerMode) =>
@@ -241,7 +228,7 @@ export const isInAppPlayer = (mode: ExternalPlayerMode) =>
 export function externalPlayerLabel(mode: ExternalPlayerMode) {
   return (
     externalPlayerOptions("player").find((option) => option.mode === mode)
-      ?.label ?? "Nuvio web player"
+      ?.label ?? "TikTakTV web player"
   );
 }
 
