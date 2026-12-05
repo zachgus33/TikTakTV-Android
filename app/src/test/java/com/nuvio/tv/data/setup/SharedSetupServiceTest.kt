@@ -89,6 +89,26 @@ class SharedSetupServiceTest {
         } finally { h.service.close() }
     }
 
+    @Test(timeout = 30_000) fun editDuringUploadStaysQueuedAndNeverRestoresTheOlderSnapshot() = runBlocking {
+        val h=Harness()
+        try {
+            val state=h.store(1,SharedSetupOutbox.FEATURE)
+            state.edit { it[SharedSetupOutbox.PATCH]=torbox.toString();it[SharedSetupOutbox.OWNER]="alice" }
+            h.holdPush=true
+            val write=async { h.service.syncNow() }
+            withTimeout(5_000) { h.pushStarted.await() }
+            val newer=buildJsonObject { put("torbox",buildJsonObject { put("apiKey","newer-key") }) }
+            state.edit { it[SharedSetupOutbox.PATCH]=newer.toString() }
+            h.holdPush=false;h.allowPush.complete(Unit);write.await()
+            assertEquals(newer.toString(),state.data.first()[SharedSetupOutbox.PATCH])
+            coVerify(exactly=0) { h.debrid.setTorboxApiKey("full-web-key") }
+            h.service.syncNow()
+            assertNull(state.data.first()[SharedSetupOutbox.PATCH])
+            assertEquals(newer,SharedSetupCodec.read(h.remote,"alice")!!["setup"])
+            coVerify { h.debrid.setTorboxApiKey("newer-key") }
+        } finally { h.service.close() }
+    }
+
     @Test(timeout = 30_000) fun profileChangeDuringNetworkWaitDropsOldSetupBeforeApplyingIt() = runBlocking {
         val h=Harness()
         try {
@@ -124,6 +144,9 @@ class SharedSetupServiceTest {
         var providerPush:JsonElement?=null
         var offline=false
         var holdPull=false
+        var holdPush=false
+        val pushStarted=CompletableDeferred<Unit>()
+        val allowPush=CompletableDeferred<Unit>()
         val pullStarted=CompletableDeferred<Unit>()
         val allowPull=CompletableDeferred<Unit>()
         var service:SharedSetupService
@@ -148,7 +171,10 @@ class SharedSetupServiceTest {
                         if(holdPull){pullStarted.complete(Unit);allowPull.await()}
                         buildJsonArray {add(buildJsonObject {put("profile_id",params.getValue("p_profile_id"));put("settings_json",remote)})}.toString()
                     }
-                    "sync_push_profile_settings_blob" -> {if(offline)error("offline");remote=params.getValue("p_settings_json").jsonObject;""}
+                    "sync_push_profile_settings_blob" -> {
+                        if(holdPush){pushStarted.complete(Unit);allowPush.await()}
+                        if(offline)error("offline");remote=params.getValue("p_settings_json").jsonObject;""
+                    }
                     "sync_pull_provider_credentials" -> """[{"provider":"tracking:anilist","credential_json":{"access_token":"keep"}}]"""
                     "sync_push_provider_credentials" -> {providerPush=params.getValue("p_credentials");""}
                     else -> error("Unexpected RPC")

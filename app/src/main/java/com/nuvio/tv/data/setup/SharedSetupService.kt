@@ -124,7 +124,18 @@ class SharedSetupService @Inject constructor(
                 put("p_settings_json",next);putSyncOriginClientId(client)
             })
             requireScope(expected)
-            store(expected).edit { it.remove(outboxKey);it.remove(outboxOwner) }
+            var superseded = false
+            store(expected).edit {
+                if (it[outboxKey] == pending && it[outboxOwner] == owner) {
+                    it.remove(outboxKey);it.remove(outboxOwner)
+                } else superseded = true
+            }
+            // Another local edit can arrive while the request is in flight.
+            // Leave that patch queued and do not restore the older snapshot.
+            if (superseded) {
+                status.value = "Newer setup changes are queued for account sync."
+                return@withLock
+            }
             blob=next;saved
         } else SharedSetupCodec.read(blob,owner)
         authority.checked(expected.userId, expected.profileId,

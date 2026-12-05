@@ -68,11 +68,13 @@ class CollectionSyncService @Inject constructor(
                 putSyncOriginClientId(syncClientIdentity)
             }
 
+            // Retain edits before the first network write. The setup service
+            // retries this outbox even if the collections RPC is unavailable.
+            if (mirrorSetup) setupOutbox?.queue(profileId, buildJsonObject { put("collections", collectionsJsonElement) })
             withJwtRefreshRetry {
                 postgrest.rpc("sync_push_collections", params)
             }
 
-            if (mirrorSetup) setupOutbox?.queue(profileId, buildJsonObject { put("collections", collectionsJsonElement) })
             Log.d(TAG, "Pushed collections to remote for profile $profileId")
             Result.success(Unit)
         } catch (e: Exception) {
