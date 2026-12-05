@@ -1078,7 +1078,12 @@ private fun LiveTvGuideScreenBody(
      * catch-up channel goes back into earlier shows; once you're there, each Left steps back.
      */
     fun moveLeft(held: Boolean = false) {
-        val ch = focusedChannel ?: return
+        val ch = focusedChannel ?: run {
+            // Empty Favorites/search groups still need a way back to the
+            // group picker; otherwise the visible "Press left" hint does nothing.
+            if (!held) focusGroups()
+            return
+        }
         val from = if (column == GuideColumn.CHANNEL) now else cursorMs
         val block = blockAt(focusedPrograms, from)
         val atNow = now >= block.startMs && now < block.stopMs
