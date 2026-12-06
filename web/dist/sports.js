@@ -3,7 +3,8 @@
 window.SportsHub = (() => {
   const catalog = SportsCatalog.filter(league => !league.id.includes('$'));
   const leagueById = new Map(catalog.map(league => [league.id, league]));
-  const defaults = ['football/nfl','basketball/nba','hockey/nhl','baseball/mlb','soccer/eng.1','soccer/uefa.champions'];
+  const defaults = ['football/nfl','football/college-football','basketball/nba','basketball/mens-college-basketball','basketball/womens-college-basketball','hockey/nhl','baseball/mlb','soccer/eng.1','soccer/uefa.champions'];
+  const requestedSports=new Set();
   let preferences = { sports: [], leagues: [], teams: [], channels: {} };
   let events = new Map();
   let guideEvents = new Map();
@@ -68,7 +69,7 @@ window.SportsHub = (() => {
   }
   function selection() {
     const selected = new Set([...defaults, ...preferences.leagues, ...preferences.teams.map(team => team.leagueId)]);
-    for (const league of catalog) if (preferences.sports.includes(league.sport)) selected.add(league.id);
+    for (const league of catalog) if (preferences.sports.includes(league.sport)||requestedSports.has('all')||requestedSports.has(league.sport)) selected.add(league.id);
     if (sportFilter.value !== 'all') {
       for (const league of catalog) if (league.sport === sportFilter.value) selected.add(league.id);
     }
@@ -140,14 +141,15 @@ window.SportsHub = (() => {
         status: status.type?.shortDetail || status.type?.detail || '', teams, broadcasts, guideChannels: [] }];
     });
   }
-  async function refresh(force = false) {
-    if (loading && !force) return pending;
+  async function refresh(force = false,prioritySport) {
+    if (loading && !force && !prioritySport) return pending;
     if (!force && Date.now() - updated < 60000) return;
     const generation = ++refreshGeneration;
     loading = true; failures = 0;
     message.textContent = 'Updating scores and schedules…';
     const date = dayInput.value;
     const leagues = selection();
+    if(prioritySport && prioritySport!=='all')leagues.sort((a,b)=>(a.sport===prioritySport?0:1)-(b.sport===prioritySport?0:1));
     const from = new Date(date + 'T12:00:00');
     const nextWeek = new Date(from); nextWeek.setDate(nextWeek.getDate()+7);
     const yesterday = new Date(from);yesterday.setDate(yesterday.getDate()-1);
@@ -225,14 +227,15 @@ window.SportsHub = (() => {
           const row = { ...entry, channel, text: normalize(text) };
           tokenIndex(terms, text, row);
           if (!league && !sportsTagged) continue;
-          const teamSport = ['American Football','Basketball','Hockey','Baseball','Football','Rugby','Cricket','Volleyball','Lacrosse','Handball','Netball','Aussie Rules'].includes(league?.sport);
-          if (teamSport && !/\s(?:v(?:s)?\.?|versus|at|@|[-–—])\s/i.test(entry.name)) continue;
           const cleanTitle = entry.name.replace(/^(?:live\s*:?\s*)+/i,'').trim();
           const generic = normalize(cleanTitle).replace(/\b(?:live|football|soccer|futbol|sports?|coverage|programming)\b/g,'').trim();
-          if (!generic || (league && [league.name,league.short].some(name=>normalize(name)===normalize(cleanTitle)))) continue;
+          if (!generic && !league && !sportsTagged) continue;
+          const teamSport = ['American Football','Basketball','Hockey','Baseball','Football','Rugby','Cricket','Volleyball','Lacrosse','Handball','Netball','Aussie Rules'].includes(league?.sport);
+          const guideFallback=!generic || (league && [league.name,league.short].some(name=>normalize(name)===normalize(cleanTitle))) ||
+            (teamSport && !/\s(?:v(?:s)?\.?|versus|at|@|[-–—])\s/i.test(entry.name));
           const id = 'guide:' + normalize(cleanTitle) + ':' + Math.floor(entry.start / 900000);
           if (!found.has(id)) found.set(id, {
-            id, leagueId: league?.id || 'guide', league: league?.name || 'TV guide', sport: league?.sport || 'More Sports',
+            id, guideFallback:!!guideFallback, leagueId: league?.id || 'guide', league: league?.name || 'TV guide', sport: league?.sport || 'More Sports',
             title: cleanTitle, matchText: row.text, start: entry.start, end: entry.end, teams: [], broadcasts: [],
             state: entry.end < Date.now() ? 'post' : entry.start <= Date.now() ? 'in' : 'pre',
             status: '', guideChannels: []
@@ -315,6 +318,7 @@ window.SportsHub = (() => {
         matchCache.delete(matched.id);
         continue;
       }
+      if(guide.guideFallback && !options.includeGeneric)continue;
       const canonical = title.replace(/\b(?:live|nfl|nba|nhl|mlb|football|soccer)\b/g,'').replace(/\b(?:vs?|versus|at)\b/g,' ').replace(/\s+/g,' ').trim();
       const key = guide.leagueId + ':' + canonical;
       const existing = fallback.get(key);
@@ -489,6 +493,12 @@ window.SportsHub = (() => {
   setInterval(()=>{if(!document.hidden && ['sports','multiview'].includes(location.hash.slice(1)))refresh(true);},60000);
 
   return { list, refresh, channelsFor, eventCard, openEvent, following, catalog, sports, feed, validate,
+    requestSport(sport){
+      if(sport!=='all'&&!sports.includes(sport))return;
+      if(requestedSports.has(sport))return pending;
+      requestedSports.add(sport);updated=0;
+      return refresh(false,sport);
+    },
     export:()=>structuredClone(preferences), apply(value){preferences=validate(value);updated=0;matchCache.clear();notify();},
     getEvent:id=>events.get(id)||guideEvents.get(id), get loading(){return loading;},
     followLeague(id){preferences.leagues=preferences.leagues.includes(id)?preferences.leagues.filter(item=>item!==id):preferences.leagues.concat(id);updated=0;save();},

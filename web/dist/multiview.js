@@ -150,7 +150,7 @@
 
   add.addEventListener('click', () => {
     if (add.disabled) return;
-    SportsHub.refresh();
+    SportsHub.requestSport('all');
     const panel = document.createElement('article');
     panel.tabIndex = 0;
     panel.setAttribute('aria-label', 'Multiview screen ' + (panes.length + 1));
@@ -204,8 +204,9 @@
     eventSearch.setAttribute('aria-label','Find a multiview sports event');
     const eventStatus=document.createElement('p');eventStatus.setAttribute('role','status');
     const eventList=document.createElement('div');eventList.className='paneSportsEvents';
+    const eventMore=document.createElement('button');eventMore.type='button';eventMore.textContent='Show more events';eventMore.hidden=true;
     const eventChannels=document.createElement('div');eventChannels.className='paneEventChannels';
-    eventChoices.append(eventFilter,eventSport,eventSearch,eventStatus,eventList,eventChannels);
+    eventChoices.append(eventFilter,eventSport,eventSearch,eventStatus,eventList,eventMore,eventChannels);
     options.append(modeTabs,eventChoices,channelChoices);
     picker.append(heading, options);
     toolbar.append(picker, sound, fullscreen, close);
@@ -218,7 +219,7 @@
     const notice = document.createElement('p');
     notice.setAttribute('role', 'status');
     panel.append(toolbar, video, notice);
-    const pane = { panel, picker, heading, eventChoices, channelChoices, eventFilter, eventSport, eventSearch, eventStatus, eventList, eventChannels, event: null, select, group, search, previous, next, total, offset: 0, video, sound, notice, hls: null, generation: 0, attempts: 0, retry: null, channel: null, failed: new Set() };
+    const pane = { panel, picker, heading, eventChoices, channelChoices, eventFilter, eventSport, eventSearch, eventStatus, eventList, eventMore, eventLimit:60, eventChannels, event: null, select, group, search, previous, next, total, offset: 0, video, sound, notice, hls: null, generation: 0, attempts: 0, retry: null, channel: null, failed: new Set() };
     populateGroups(pane);
     renderSports(pane);
     panes.push(pane);
@@ -234,8 +235,10 @@
       sportsTab.setAttribute('aria-pressed','true');channelsTab.setAttribute('aria-pressed','false');renderSports(pane);SportsHub.refresh();});
     channelsTab.addEventListener('click',()=>{channelChoices.hidden=false;eventChoices.hidden=true;
       sportsTab.setAttribute('aria-pressed','false');channelsTab.setAttribute('aria-pressed','true');});
-    for(const field of [eventFilter,eventSport])field.addEventListener('change',()=>renderSports(pane));
-    eventSearch.addEventListener('input',()=>renderSports(pane));
+    eventFilter.addEventListener('change',()=>{pane.eventLimit=60;renderSports(pane);});
+    eventSport.addEventListener('change',()=>{pane.eventLimit=60;SportsHub.requestSport(eventSport.value);renderSports(pane);});
+    eventSearch.addEventListener('input',()=>{pane.eventLimit=60;renderSports(pane);});
+    eventMore.addEventListener('click',()=>{pane.eventLimit+=60;renderSports(pane);});
     panel.addEventListener('pointerdown', () => selectPane(pane));
     panel.addEventListener('focusin', () => selectPane(pane));
     sound.addEventListener('click', () => selectPane(pane));
@@ -288,16 +291,17 @@
   function chooseEventChannel(pane,event,channel) {
     reset(pane);
     pane.event=event;pane.channel=channel;pane.attempts=0;pane.failed.clear();
-    pane.heading.textContent=event.title;pane.picker.open=false;
+    pane.heading.textContent=event?.title||channel.name;pane.picker.open=false;
     pane.select.value=String(channels.indexOf(channel));
     selectPane(pane);startChannel(pane,channel);
   }
   function renderSports(pane) {
-    const events=SportsHub.list({mode:pane.eventFilter.value,sport:pane.eventSport.value,query:pane.eventSearch.value});
+    const events=SportsHub.list({mode:pane.eventFilter.value,sport:pane.eventSport.value,query:pane.eventSearch.value,includeGeneric:true});
     pane.eventList.replaceChildren();pane.eventChannels.replaceChildren();
     pane.eventStatus.textContent=SportsHub.loading?'Updating sports…':events.length?events.length+' events':
       pane.eventFilter.value==='live'?'No live events. Choose All events for the schedule.':'No events match this filter.';
-    for(const event of events.slice(0,60)){
+    pane.eventMore.hidden=events.length<=pane.eventLimit;
+    for(const event of events.slice(0,pane.eventLimit)){
       pane.eventList.append(SportsHub.eventCard(event,picked=>{
         const hits=SportsHub.channelsFor(picked);
         if(hits.length===1){chooseEventChannel(pane,picked,hits[0].channel);return;}
@@ -337,14 +341,29 @@
     multiviewOpen = open;
   });
   window.addEventListener('tiktaktv:watch', () => panes.forEach(reset));
+  function addWatchingChannel(channel,event=null) {
+    if(!channel)return;
+    // Release the existing provider connection before starting the pane.
+    begin();video.pause();if(hls)hls.destroy();hls=null;video.removeAttribute('src');video.load();
+    location.hash='multiview';
+    const existing=panes.find(pane=>pane.channel?.url.href===channel.url.href);
+    if(existing){selectPane(existing);return;}
+    let pane=panes.find(pane=>!pane.channel);
+    if(!pane&&panes.length<4){add.click();pane=panes.at(-1);}
+    if(!pane){info.hidden=false;info.textContent='All four screens are in use. Remove a screen to add '+channel.name+'.';return;}
+    chooseEventChannel(pane,event,channel);
+  }
+  const watchingActions=Array.from(document.querySelectorAll('[data-add-current-multiview]'));
+  const updateWatchingActions=()=>watchingActions.forEach(button=>{button.disabled=!selected;});
+  watchingActions.forEach(button=>button.addEventListener('click',()=>addWatchingChannel(selected)));
+  window.addEventListener('tiktaktv:watch',updateWatchingActions);
+  window.addEventListener('channelschanged',updateWatchingActions);
+  updateWatchingActions();
   window.addEventListener('sports:multiview',({detail})=>{
     const event=SportsHub.getEvent(detail.eventId);
     const channel=channels.find(item=>item.url.href===detail.channelUrl);
     if(!event||!channel)return;
-    location.hash='multiview';
-    if(panes.length<4)add.click();
-    const pane=panes.at(-1);
-    if(pane)chooseEventChannel(pane,event,channel);
+    addWatchingChannel(channel,event);
   });
   update();
   window.addEventListener('guideupdated', () => panes.forEach(populate));

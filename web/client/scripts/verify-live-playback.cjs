@@ -65,6 +65,12 @@ const stop = server => new Promise(resolve => {server.closeAllConnections?.();se
         return route.continue();
       });
       const page = await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+      const college={id:'college-fixture',name:'College Blue at College Red',date:new Date(Date.now()-1800000).toISOString(),competitions:[{status:{type:{state:'in',shortDetail:'Live'}},broadcasts:[{names:['ESPN']}],competitors:[
+        {team:{id:'blue',displayName:'College Blue',logo:'https://art.fixture.invalid/blue.svg'}},
+        {team:{id:'red',displayName:'College Red',logo:'https://art.fixture.invalid/red.svg'}}]}]};
+      const otherCollegeGames=Array.from({length:64},(_,index)=>({...college,id:'other-college-'+index,name:'College game '+index,date:new Date(Date.now()-3600000).toISOString()}));
+      await page.route('https://site.api.espn.com/**',route=>route.fulfill({json:{events:route.request().url().includes('/football/college-football/')?[...otherCollegeGames,college]:[]}}));
+      await page.route('https://art.fixture.invalid/**',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="blue"/></svg>'}));
       await page.goto(origin+'/iptv/index.html#settings');
       const playlist='#EXTM3U\n'+Array.from({length:4},(_,i)=>'#EXTINF:-1 tvg-id="sports.'+i+'" group-title="Sports",Fixture Sports '+(i+1)+'\n'+providerUrl+'/stream.m3u8?channel='+i+'\n').join('');
       await page.locator('#playlist').setInputFiles({name:'sports.m3u',mimeType:'audio/x-mpegurl',buffer:Buffer.from(playlist)});
@@ -73,7 +79,20 @@ const stop = server => new Promise(resolve => {server.closeAllConnections?.();se
       await page.getByRole('button',{name:'Fixture Sports 1',exact:true}).click();
       await page.waitForFunction(()=>document.querySelector('#video').currentTime>0);
       assert.ok((await page.locator('#video').getAttribute('src')).startsWith('blob:') || (await page.locator('#video').getAttribute('src')).startsWith(origin));
-      await page.evaluate(()=>location.hash='multiview');
+      await page.evaluate(()=>{programs=new Map([['sports.0',[{name:'Live: College Football',start:Date.now()-1800000,end:Date.now()+3600000}]]]);window.dispatchEvent(new Event('guideupdated'));});
+      await page.getByRole('button',{name:'Add to Multiview',exact:true}).click();
+      await page.waitForFunction(()=>location.hash==='#multiview'&&document.querySelector('#multiviewPanes video')?.currentTime>0);
+      assert.equal(await page.locator('#multiviewPanes article').count(),1,'the current channel must be added to a pane');
+      assert.equal(await page.locator('#multiviewPanes summary').first().textContent(),'Fixture Sports 1');
+      await page.locator('#multiviewPanes summary').first().click();
+      await page.locator('#multiviewPanes').getByRole('button',{name:'Show more events',exact:true}).click();
+      await page.locator('#multiviewPanes').getByRole('button',{name:'College Blue at College Red',exact:true}).waitFor();
+      await page.locator('#multiviewPanes').getByRole('button',{name:'College Football',exact:true}).waitFor();
+      await page.evaluate(()=>location.hash='live');
+      await page.getByRole('button',{name:'Fixture Sports 1',exact:true}).click();
+      await page.getByRole('button',{name:'Add to Multiview',exact:true}).click();
+      assert.equal(await page.locator('#multiviewPanes article').count(),1,'adding the same channel must reuse its existing pane');
+      await page.locator('#multiviewPanes').getByRole('button',{name:'Remove screen',exact:true}).click();
       for(let i=0;i<4;i++) {
         await page.locator('#addPane').click();
         const pane=page.locator('#multiviewPanes article').nth(i);
@@ -93,7 +112,7 @@ const stop = server => new Promise(resolve => {server.closeAllConnections?.();se
       await page.waitForFunction(()=>[...document.querySelectorAll('#multiviewPanes video')].every(video=>video.currentTime>0&&!video.paused));
       assert.deepEqual(direct,[],'HTTP provider media must never be fetched by the HTTPS browser');
       assert.deepEqual(errors,[]);
-      await context.close();console.log('PASS '+name+': HTTPS Live TV, HTTP/no-CORS HLS relay, four playing panes, one audio selection, hidden-stream cleanup and navigation restore.');
+      await context.close();console.log('PASS '+name+': current-channel handoff without duplicates, NCAA schedule and guide fallback, event pagination, HTTPS Live TV, four playing panes, one audio selection and navigation restore.');
     }
   } finally {
     for(const browser of browsers)await browser.close();

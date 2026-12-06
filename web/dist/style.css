@@ -92,7 +92,9 @@ html.embedded .sidebar{display:none}html.embedded main{margin:0;padding:12px}htm
  #multiviewPanes[data-layout]{grid-template-rows:none}
 }
 .liveTabs{display:flex;gap:8px;margin:12px 0 20px;border-bottom:1px solid var(--line);padding-bottom:12px}
-.liveTabs a{padding:9px 16px;border-radius:8px;color:var(--muted);font-weight:650}
+.liveTabs a,.liveTabs button{padding:9px 16px;border-radius:8px;color:var(--muted);font-weight:650}
+.liveTabs button{background:transparent;border:0;font:inherit;font-weight:650}
+.liveTabs button:disabled{opacity:.45}
 .liveTabs a[aria-current]{color:#d7e8ff;background:#26374c}
 .sportsPage{max-width:none;min-height:60dvh}
 .sportsFilters{display:grid;grid-template-columns:150px 180px 170px minmax(160px,1fr);gap:14px}
